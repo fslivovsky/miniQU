@@ -83,6 +83,8 @@ int main(int argc, char** argv)
         BoolOption   cert   ("MAIN", "cert",   "Output partial certificate (assignment of first block).", false);
         BoolOption   qcir   ("MAIN", "qcir",   "Use QCIR parser.", false);
         BoolOption   early  ("MAIN", "early-tseitin", "QCIR only: quantify gate variables right after the innermost variable they depend on.", true);
+        BoolOption   cone   ("MAIN", "cone-deps", "QCIR only: a gate variable only blocks the reduction of variables its gate depends on (mode 0 only, experimental).", false);
+        IntOption    cone_lim("MAIN", "cone-limit", "With -cone-deps: largest set of variables stored per gate.", 64, IntRange(0, INT32_MAX));
 
         parseOptions(argc, argv, true);
 
@@ -118,7 +120,11 @@ int main(int argc, char** argv)
         if (argc == 2 && (hasEnding(std::string(argv[1]), "qcir") || qcir)) {
             std::string filename_string(argv[1]);
             qcir_parser = std::make_unique<QCIRParser>(filename_string);
-            qcir_parser->initSolver(S, early);
+            if (cone && (mode != 0 || S.legacy_analyze || S.proof)) {
+                printf("ERROR! -cone-deps requires mode 0, and is not available with -legacy-analyze or -proof.\n");
+                exit(1);
+            }
+            qcir_parser->initSolver(S, early, cone ? (int)cone_lim : -1);
         } else {
             if (argc == 1)
                 printf("Reading QDIMACS from standard input... Use '--help' for help.\n");

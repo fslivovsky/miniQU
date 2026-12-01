@@ -116,6 +116,7 @@ Solver::Solver() :
   , propagation_budget (-1)
   , asynch_interrupt   (false)
   , trace              (false)
+  , cone_deps          (false)
   , proof              (false)
   , proof_binary       (opt_proof_binary)
   , record_ids         (false)
@@ -179,6 +180,9 @@ Var Solver::newVar(Var alias, lbool upol, bool dvar)
     seen_at.push(-1);
     seen.push(0);
     removable_if.push(-1);
+    dep_bound.push(v);
+    dep_extra.push();
+    dep_mark.push(0);
     if (mode == 2) {
         seen_at.push(-1);
     }
@@ -842,6 +846,18 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
     level_count  .growTo(decisionLevel() + 1, 0);
     level_blocked.growTo(decisionLevel() + 1, var_Undef);
 
+    // Does the primary variable 'v' depend on a blocked secondary variable, so that it is in the
+    // way of reducing that variable?
+    auto dependsOnBlocked = [&](Var v) -> bool {
+        if (blocked == var_Undef) return false;
+        if (blocked < dep_bound[v]) return true;
+        const vec<Var>& extra = dep_extra[v];
+        for (int i = 0; i < extra.size(); i++)
+            if (seen[extra[i]] && level(extra[i]) >= plevel)
+                return true;
+        return false;
+    };
+
     // Adds the literals of a clause/term to the resolvent, starting from position 'from'.
     auto resolve = [&](CRef cr, int from) {
         Clause& c = ca[cr];
@@ -859,7 +875,7 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
             int l = level(v);
             if (isPrimary(v, ct)) {
                 level_count[l]++;
-                remaining += (asserting == var_Undef || v > blocked);
+                remaining += (asserting == var_Undef || dependsOnBlocked(v));
             } else if (l >= plevel)
                 blocked = (blocked == var_Undef || v < blocked) ? v : blocked;
             else if (level_blocked[l] == var_Undef || v < level_blocked[l])
@@ -886,7 +902,7 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
         do {
             assert(index > 0);
             pivot = var(trail[--index]);
-        } while (!seen[pivot] || !isPrimary(pivot, ct) || (asserting != var_Undef && pivot < blocked));
+        } while (!seen[pivot] || !isPrimary(pivot, ct) || (asserting != var_Undef && !dependsOnBlocked(pivot)));
 
         if (asserting == var_Undef) {
             // Literals assigned on or after the level of the pivot are blocked.
@@ -895,7 +911,7 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
                 if (u != var_Undef && (blocked == var_Undef || u < blocked))
                     blocked = u;
             }
-            if (plevel > 0 && level_count[plevel] == 1 && (blocked == var_Undef || pivot < blocked)) {
+            if (plevel > 0 && level_count[plevel] == 1 && !dependsOnBlocked(pivot)) {
                 // Found the asserting literal. Only primary literals to the right of the leftmost
                 // blocked literal remain to be resolved away.
                 asserting = pivot;
@@ -903,14 +919,14 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
                 if (blocked != var_Undef)
                     for (int i = 0; i < lits.size(); i++) {
                         Var v = var(lits[i]);
-                        remaining += (seen[v] && isPrimary(v, ct) && v > blocked); }
+                        remaining += (seen[v] && isPrimary(v, ct) && dependsOnBlocked(v)); }
                 continue; }
         }
 
         if (reason(pivot) == CRef_Undef) {
             // An out-of-order decision is in the way of reducing a blocked literal.
             assert(use_dependency_learning);
-            assert(blocked != var_Undef && blocked < pivot && level(pivot) > 0);
+            assert(blocked != var_Undef && blocked < pivot && level(pivot) > 0);    // (decisions are not gate variables)
             learn_dependency = true;
             out_learnt.push(mkLit(pivot, false));
             out_learnt.push(mkLit(blocked, false));
@@ -934,24 +950,19 @@ void Solver::analyzeQ(CRef confl, vec<Lit>& out_learnt, int& out_btlevel, bool& 
             seen[var(lits[i])] = 0;
     } else {
         // Collect the remaining literals, removing secondary literals by reduction.
-        Var rightmost_primary = var_Undef;
-        for (int i = 0; i < lits.size(); i++) {
-            Var v = var(lits[i]);
-            if (seen[v] && isPrimary(v, ct) && v > rightmost_primary)
-                rightmost_primary = v;
-        }
-        for (int i = 0; i < lits.size(); i++) {
-            Var v = var(lits[i]);
-            if (!seen[v])
-                continue;
-            if (v > rightmost_primary) {
-                seen[v] = 0;
-                continue; }
-            out_learnt.push(lits[i]);
-            if (v == asserting) {
-                out_learnt.last() = out_learnt[0];
-                out_learnt[0]     = lits[i]; }
-        }
+        for (int i = 0; i < lits.size(); i++)
+            if (seen[var(lits[i])])
+                out_learnt.push(lits[i]);
+        int size = removeReducible(out_learnt, out_learnt.size(), ct, 0);
+        for (int i = size; i < out_learnt.size(); i++)
+            seen[var(out_learnt[i])] = 0;
+        out_learnt.shrink(out_learnt.size() - size);
+        for (int i = 0; i < out_learnt.size(); i++)
+            if (var(out_learnt[i]) == asserting) {
+                Lit p = out_learnt[i];
+                out_learnt[i] = out_learnt[0];
+                out_learnt[0] = p;
+                break; }
         assert(var(out_learnt[0]) == asserting);
     }
 
@@ -1005,32 +1016,17 @@ void Solver::finishLearnt(vec<Lit>& out_learnt, int& out_btlevel, bool ct, const
                         break; }
             }
         }
-    } else if (ccmin_mode == 3 && !record_ids) {
+    } else if (ccmin_mode == 3 && !record_ids && !cone_deps) {
         i = out_learnt.size();
         j = minimize(out_learnt, ct);
     } else {
         i = j = out_learnt.size();
     }
 
-    if (out_learnt.size()) {
-        Var rightmost_primary = var_Undef;
-        for (int k = 0; k < j; k++) {
-            Var v = var(out_learnt[k]);
-            rightmost_primary = (rightmost_primary < v && variable_type[v] == primary_type) ? v : rightmost_primary;
-        }
-        if (rightmost_primary == var_Undef) {
-            j = 1;
-        } else {
-            int k, h;
-            for (h = k = 1; k < j; k++) {
-                if (variable_type[var(out_learnt[k])] == primary_type || var(out_learnt[k]) < rightmost_primary)
-                    out_learnt[h++] = out_learnt[k];
-            }
-            j = h;
-        }
-    } else {
+    if (out_learnt.size())
+        j = removeReducible(out_learnt, j, ct, 1);
+    else
         i = j = 0;
-    }
 
     max_literals += out_learnt.size();
     out_learnt.shrink(i - j);
@@ -2605,13 +2601,54 @@ int Solver::computeLBD(vec<Lit>& lits) {
 
 void Solver::reduce(vec<Lit>& lits, bool primary_type) {
     sort(lits);
-    int i;
-    for (i = lits.size(); i > 0; i--) {
-        assert(i > 0);
-        if (variable_type[var(lits[i-1])] == primary_type)
-            break;
+    lits.shrink(lits.size() - removeReducible(lits, lits.size(), primary_type ? Clauses : Terms, 0));
+}
+
+/*_________________________________________________________________________________________________
+|
+|  removeReducible : (lits : vec<Lit>&) (n : int) (ct : bool) (from : int)  ->  [int]
+|
+|  Description:
+|    Universal reduction (for clauses) or existential reduction (for terms) of the constraint
+|    consisting of the first 'n' literals of 'lits'. A secondary literal is removed if no primary
+|    variable of the constraint depends on its variable. A primary variable 'p' depends on the
+|    secondary variable 's' if 's < dep_bound[p]', or if 's' is in 'dep_extra[p]'. By default,
+|    'dep_bound[p]' is 'p' itself, so that 'p' depends on the variables to its left.
+|
+|    The literals at positions below 'from' are kept in any case. Returns the new size; the
+|    literals that are kept are moved to the front, in their original order, and the removed
+|    ones follow.
+|________________________________________________________________________________________________@*/
+int Solver::removeReducible(vec<Lit>& lits, int n, bool ct, int from)
+{
+    int bound = 0;
+    for (int i = 0; i < n; i++) {
+        Var v = var(lits[i]);
+        if (!isPrimary(v, ct)) continue;
+        if (dep_bound[v] > bound) bound = dep_bound[v];
+        const vec<Var>& extra = dep_extra[v];
+        for (int k = 0; k < extra.size(); k++)
+            dep_mark[extra[k]] = 1;
     }
-    lits.shrink(lits.size() - i);
+    reduce_tmp.clear();
+    int j = from < n ? from : n;
+    for (int i = j; i < n; i++) {
+        Var v = var(lits[i]);
+        if (isPrimary(v, ct) || v < bound || dep_mark[v])
+            lits[j++] = lits[i];
+        else
+            reduce_tmp.push(lits[i]);
+    }
+    for (int i = 0; i < n; i++) {
+        Var v = var(i < j ? lits[i] : reduce_tmp[i - j]);
+        if (!isPrimary(v, ct)) continue;
+        const vec<Var>& extra = dep_extra[v];
+        for (int k = 0; k < extra.size(); k++)
+            dep_mark[extra[k]] = 0;
+    }
+    for (int i = 0; i < reduce_tmp.size(); i++)
+        lits[j + i] = reduce_tmp[i];
+    return j;
 }
 
 

@@ -13,7 +13,8 @@ using std::string;
 class QCIRParser: virtual public QBFParser {
   public:
     QCIRParser(const string& filename);
-    void initSolver(Minisat::Solver& solver, bool early_tseitin);
+    // A non-negative 'cone_limit' enables dependencies of gate variables by cones.
+    void initSolver(Minisat::Solver& solver, bool early_tseitin, int cone_limit = -1);
     string getOriginalName(int alias) const;
 
   protected:
@@ -24,6 +25,9 @@ class QCIRParser: virtual public QBFParser {
     void defineGate(const string& gate_id, GateType gate_type, const vector<string>& input_literals);
     void getVarAliases(Minisat::Solver& solver);
     std::vector<int> getGateDepths() const;
+    void setConeDependencies(Minisat::Solver& solver, unsigned int limit,
+        const std::unordered_map<int, Minisat::Var>& existential_var,
+        const std::unordered_map<int, Minisat::Var>& universal_var);
     std::vector<std::vector<int>> getClausalEncoding(int gate_alias, bool get_terms);
 
     std::vector<GatePolarity> polarities;

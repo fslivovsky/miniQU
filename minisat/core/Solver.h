@@ -123,6 +123,8 @@ public:
     void    proofDelete(uint64_t id);
     int     computeLBD(vec<Lit>& lits);
     void    reduce(vec<Lit>& lits, bool primary_type);
+    int     removeReducible(vec<Lit>& lits, int n, bool ct, int from);
+    void    setDependencies(Var x, int bound, const vec<Var>& extra); // Set which secondary variables 'x' depends on (see 'removeReducible').
 
     // Read state:
     //
@@ -180,6 +182,7 @@ public:
 
     int       restart_first;      // The initial restart limit.                                                                (default 100)
     double    restart_inc;        // The factor with which the restart limit is multiplied in each restart.                    (default 1.5)
+    bool      cone_deps;          // Gate variables have dependencies given by the cone of the gate (set by the QCIR front end).
     bool      trace;              // If true, proof tracing is activated.
     bool      proof;              // If true, a QLRUP proof is written (see doc/proof-format.md).
     bool      proof_binary;       // Write the proof in binary format.
@@ -286,6 +289,10 @@ protected:
     vec<Var>            minimize_seen;
     vec<MinimizeKey>    minimize_keys;
     vec<Lit>            analyze_lits;     // Literals added to the resolvent during 'analyzeQ()'.
+    vec<int>            dep_bound;        // 'x' depends on the secondary variables below 'dep_bound[x]' ...
+    vec<vec<Var> >      dep_extra;        // ... and on those in 'dep_extra[x]'.
+    vec<char>           dep_mark;
+    vec<Lit>            reduce_tmp;
     vec<int>            level_count;      // Number of primary literals of the resolvent per decision level.
     vec<Var>            level_blocked;    // Leftmost secondary variable of the resolvent per decision level.
     vec<ShrinkStackElem>analyze_stack;
@@ -502,6 +509,7 @@ inline int      Solver::nVars         ()      const   { return next_var; }
 // TODO: nFreeVars() is not quite correct, try to calculate right instead of adapting it like below:
 inline int      Solver::nFreeVars     ()      const   { return (int)dec_vars - (trail_lim.size() == 0 ? trail.size() : trail_lim[0]); }
 inline void     Solver::setPolarity   (Var v, lbool b){ user_pol[v] = b; }
+inline void     Solver::setDependencies(Var x, int bound, const vec<Var>& extra){ dep_bound[x] = bound; extra.copyTo(dep_extra[x]); }
 inline void     Solver::setProofVar   (Var x, int number){ proof_var.growTo(x + 1, 0); proof_var[x] = number; }
 inline void     Solver::setDecisionVar(Var v, bool b) 
 { 

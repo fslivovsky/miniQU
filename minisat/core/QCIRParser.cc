@@ -187,7 +187,124 @@ std::vector<int> QCIRParser::getGateDepths() const {
   return depth;
 }
 
-void QCIRParser::initSolver(Minisat::Solver& solver, bool early_tseitin) {
+// Dependencies of gate variables by cones (see 'setConeDependencies').
+struct Cone {
+  int max_ex = -1;                // Innermost existential variable the gate depends on (solver variable).
+  int max_all = -1;               // Innermost universal variable the gate depends on.
+  std::vector<int> all_beyond;    // The universal variables the gate depends on that are to the right of 'max_ex'.
+  std::vector<int> ex_beyond;     // The existential variables the gate depends on that are to the right of 'max_all'.
+  bool all_unknown = false;       // 'all_beyond' was too large and is not available.
+  bool ex_unknown = false;
+  int innermost() const { return std::max(max_ex, max_all); }
+};
+
+// The value of a gate is a function of the variables in its cone. So the existential variable of
+// the gate (used in clauses) only depends on the universal variables in the cone, and on those
+// that existential variables in the cone depend on, which are the universal variables to their
+// left. Dually, the universal variable of the gate (used in terms) only depends on the
+// existential variables in the cone and on those to the left of a universal variable in the cone.
+// A variable can be reduced from a constraint containing a gate variable that does not depend on
+// it, which the position of the gate variable in the prefix can only express in part: a gate
+// variable placed after the innermost variable of its cone blocks all variables to the left.
+//
+// A set of more than 'limit' variables is not stored. In that case the gate variable is taken to
+// depend on all variables up to the innermost variable of the cone.
+void QCIRParser::setConeDependencies(Minisat::Solver& solver, unsigned int limit,
+    const std::unordered_map<int, Minisat::Var>& existential_var,
+    const std::unordered_map<int, Minisat::Var>& universal_var) {
+  std::vector<Cone> cones(gates.size());
+  std::vector<char> done(gates.size(), false);
+  std::vector<std::pair<int, unsigned int>> stack;
+  auto finish = [&](int alias) {
+    const Gate& gate = gates[alias];
+    Cone& cone = cones[alias];
+    std::vector<int> all, ex;
+    for (unsigned int j = 0; j < gate.nr_inputs; j++) {
+      int input = abs(gate.gate_inputs[j]);
+      if (input < variable_gate_boundary) {
+        int v = existential_var.at(input);
+        if (gates[input].gate_type == GateType::Existential) {
+          cone.max_ex = std::max(cone.max_ex, v);
+          ex.push_back(v);
+        } else {
+          cone.max_all = std::max(cone.max_all, v);
+          all.push_back(v);
+        }
+      } else {
+        const Cone& child = cones[input];
+        cone.max_ex = std::max(cone.max_ex, child.max_ex);
+        cone.max_all = std::max(cone.max_all, child.max_all);
+        all.insert(all.end(), child.all_beyond.begin(), child.all_beyond.end());
+        ex.insert(ex.end(), child.ex_beyond.begin(), child.ex_beyond.end());
+      }
+    }
+    // An unknown set of a child matters if it can contain variables beyond the new bound.
+    for (unsigned int j = 0; j < gate.nr_inputs; j++) {
+      int input = abs(gate.gate_inputs[j]);
+      if (input >= variable_gate_boundary) {
+        const Cone& child = cones[input];
+        cone.all_unknown = cone.all_unknown || (child.all_unknown && child.innermost() > cone.max_ex);
+        cone.ex_unknown = cone.ex_unknown || (child.ex_unknown && child.innermost() > cone.max_all);
+      }
+    }
+    auto keepBeyond = [limit](std::vector<int>& vars, int bound, std::vector<int>& result, bool& unknown) {
+      if (unknown) {
+        return;
+      }
+      std::sort(vars.begin(), vars.end());
+      vars.erase(std::unique(vars.begin(), vars.end()), vars.end());
+      for (int v: vars) {
+        if (v > bound) {
+          result.push_back(v);
+        }
+      }
+      if (result.size() > limit) {
+        result.clear();
+        result.shrink_to_fit();
+        unknown = true;
+      }
+    };
+    keepBeyond(all, cone.max_ex, cone.all_beyond, cone.all_unknown);
+    keepBeyond(ex, cone.max_all, cone.ex_beyond, cone.ex_unknown);
+  };
+  for (unsigned int root = variable_gate_boundary; root < gates.size(); root++) {
+    if (done[root]) {
+      continue;
+    }
+    stack.emplace_back(root, 0);
+    done[root] = true;
+    while (!stack.empty()) {
+      int alias = stack.back().first;
+      const Gate& gate = gates[alias];
+      if (stack.back().second < gate.nr_inputs) {
+        int input = abs(gate.gate_inputs[stack.back().second++]);
+        if (input >= variable_gate_boundary && !done[input]) {
+          done[input] = true;
+          stack.emplace_back(input, 0);
+        }
+      } else {
+        finish(alias);
+        stack.pop_back();
+      }
+    }
+  }
+  // A gate variable depends on the secondary variables below its bound, and on the listed ones.
+  auto set = [&](Minisat::Var gate_var, int bound, bool unknown, int innermost, const std::vector<int>& beyond) {
+    Minisat::vec<Minisat::Var> extra;
+    for (int v: beyond) {
+      extra.push(v);
+    }
+    solver.setDependencies(gate_var, unknown ? innermost + 1 : std::max(bound, 0), extra);
+  };
+  for (unsigned int i = variable_gate_boundary; i < gates.size(); i++) {
+    const Cone& cone = cones[i];
+    set(existential_var.at(i), cone.max_ex, cone.all_unknown, cone.innermost(), cone.all_beyond);
+    set(universal_var.at(i), cone.max_all, cone.ex_unknown, cone.innermost(), cone.ex_beyond);
+  }
+  solver.cone_deps = true;
+}
+
+void QCIRParser::initSolver(Minisat::Solver& solver, bool early_tseitin, int cone_limit) {
   // Each gate is represented by two Tseitin variables: an existential one that is used in
   // clauses, and a universal one that is used in terms. They are never used as decision
   // variables.
@@ -272,6 +389,10 @@ void QCIRParser::initSolver(Minisat::Solver& solver, bool early_tseitin) {
     }
   }
   finishBlock();
+
+  if (cone_limit >= 0) {
+    setConeDependencies(solver, cone_limit, gate_alias_to_tseitin_existential, gate_alias_to_tseitin_universal);
+  }
 
   // Add the clauses and terms encoding each gate, followed by the output.
   auto addConstraints = [&](const std::vector<std::vector<int>>& constraints, bool terms, int proof_gate) {
