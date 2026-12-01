@@ -1855,6 +1855,11 @@ lbool Solver::search(int nof_conflicts)
                 }
             }
 
+            // A long sequence of conflicts must not keep the solver from reacting to interrupts.
+            if (!withinBudget()){
+                cancelUntil(0);
+                return l_Undef; }
+
         }else{
             // NO CONFLICT
             if ((nof_conflicts >= 0 && conflictC >= nof_conflicts) || !withinBudget()){
