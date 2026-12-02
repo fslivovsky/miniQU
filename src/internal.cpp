@@ -82,11 +82,14 @@ void Internal::search () {
              complete ? "in mode 2" : "to QDIMACS input");
   if (opts.vivify && opts.mode == 2)
     VERBOSE (1, "vivification is not applied in mode 2");
-  while (status == Status::Unknown) {
+  // 'terminated' is checked in every iteration, not only after a
+  // propagation without conflict: conflicts can follow each other for
+  // minutes (each learnt constraint or dependency leading to the next
+  // one), and a time limit has to end the search then too.  Every
+  // iteration leaves a consistent state.
+  while (status == Status::Unknown && !terminated) {
     if (const Ref conflict = propagate (); conflict != Ref::none)
       analyze (conflict);
-    else if (terminated)
-      break;
     else if (restarting ()) {
       restart ();
       if (resetting_dependencies ())
