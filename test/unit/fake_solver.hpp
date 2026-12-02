@@ -15,6 +15,7 @@ struct FakeCall {
   enum class Type {
     Set,
     AddVar,
+    SetDependencies, // 'var', 'proof_number' = upto, 'lits' = extra
     AddOriginal,
     DeclareComplete,
     Freeze,

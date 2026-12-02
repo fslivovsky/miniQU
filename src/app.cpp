@@ -149,6 +149,13 @@ void App::connect_tracers (Solver &solver) const {
     solver.connect_tracer (std::make_unique<QlrupTracer> (
         open_output (*proof_path, "proof"), opts.proofbinary));
   }
+  if (opts.conedeps && qcir_input ()) {
+    if (opts.mode != 0 || opts.legacyanalyze)
+      fatal ("--conedeps needs mode 0 without --legacyanalyze.");
+    if (proof_path || trace_path || opts.check || opts.cert)
+      fatal ("--conedeps is not available with --proof, --trace, "
+             "--check or --cert.");
+  }
   if (trace_path) {
     if (opts.mode == 2)
       fatal ("Traces are only available in modes 0 and 1.");
@@ -163,7 +170,8 @@ void App::read_input (Solver &solver) {
     MSG ("reading QDIMACS from standard input");
   if (qcir_input ()) {
     circuit = parse_qcir (path);
-    encode (*circuit, solver, opts.earlytseitin);
+    encode (*circuit, solver, opts.earlytseitin,
+            opts.conedeps ? opts.conelimit : -1);
   } else
     encode_qdimacs (parse_qdimacs (path), solver);
 }

@@ -71,6 +71,11 @@ struct Solver::Impl {
       REQUIRE (!proof, "no tracer can follow mode 2");
       return;
     }
+    // Nor can any follow reduction by cones ('set_dependencies').
+    if (internal.prefix.has_cones ()) {
+      REQUIRE (!proof, "no tracer can follow restricted dependencies");
+      return;
+    }
     if (opts.check || (assertions_enabled && !proof))
       connect (std::make_unique<Checker> (internal));
   }
@@ -104,6 +109,36 @@ void Solver::add_var (int var, Quant quant, bool decision,
   impl->internal_of[(size_t) var] = impl->internal.add_var (
       quant, decision, proof_number ? proof_number : var);
   impl->user_of.push_back (var);
+}
+
+void Solver::set_dependencies (int var, int upto,
+                               std::span<const int> extra) {
+  REQUIRE (impl->stage == Stage::Variables,
+           "set_dependencies before add_var or after add_original");
+  const Options &opts = impl->internal.opts;
+  REQUIRE (opts.mode == 0 && !opts.legacyanalyze,
+           "dependencies need mode 0 without legacyanalyze");
+  REQUIRE (!impl->proof, "no tracer can follow restricted dependencies");
+  REQUIRE (impl->declared (var), "dependencies of an undeclared variable");
+  const Var v = impl->internal_of[(size_t) var];
+  Prefix &prefix = impl->internal.prefix;
+  REQUIRE (!prefix.vars[v].decision, "dependencies of a decision variable");
+  Var bound = 0;
+  if (upto) {
+    REQUIRE (impl->declared (upto), "undeclared variable");
+    bound = impl->internal_of[(size_t) upto] + 1;
+    REQUIRE (bound <= v, "dependency on a later variable");
+  }
+  std::vector<Var> vars;
+  for (int e : extra) {
+    REQUIRE (impl->declared (e), "undeclared variable");
+    const Var u = impl->internal_of[(size_t) e];
+    REQUIRE (u < v, "dependency on a later variable");
+    REQUIRE (prefix.quant (u) != prefix.quant (v),
+             "dependency on a variable of the same quantifier");
+    vars.push_back (u);
+  }
+  prefix.set_dependencies (v, bound, vars);
 }
 
 void Solver::add_original (Kind kind, std::span<const int> lits,
@@ -153,11 +188,15 @@ int Solver::solve () {
 int Solver::val (int var) const {
   REQUIRE (impl->stage == Stage::Solved, "val before solve");
   REQUIRE (impl->declared (var), "val of an undeclared variable");
+  REQUIRE (!impl->internal.prefix.has_cones (),
+           "no certificate with restricted dependencies");
   return impl->internal.certificate_value (impl->internal_of[(size_t) var]);
 }
 
 std::vector<int> Solver::certificate () const {
   REQUIRE (impl->stage == Stage::Solved, "certificate before solve");
+  REQUIRE (!impl->internal.prefix.has_cones (),
+           "no certificate with restricted dependencies");
   std::vector<int> result;
   for (Lit l : impl->internal.certificate) {
     const int user = impl->user_of[var (l)];

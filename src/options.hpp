@@ -26,6 +26,11 @@ namespace miniqu {
   OPTION (ccminmode, 0, 0, 3, \
           "learnt minimisation: 0=none 1=basic 2=deep 3=deep+reduction") \
   OPTION (legacyanalyze, 0, 0, 1, "analysis as in the old solver") \
+  OPTION (conedeps, 0, 0, 1, \
+          "gate variables depend only on the cone of their gate (QCIR " \
+          "input, mode 0, no proof; experimental)") \
+  OPTION (conelimit, 64, 0, 1000000000, \
+          "largest set of variables stored per gate, with conedeps") \
   OPTION (phasesaving, 2, 0, 2, "0=none, 1=limited, 2=full") \
   OPTION (luby, 1, 0, 1, "Luby restart sequence (else geometric)") \
   OPTION (rfirst, 100, 1, 1000000000, "first restart interval") \

@@ -67,6 +67,7 @@ option with its default and range. The most important ones:
 | `--ccminmode=<0..3>` | 0 | Minimization of learnt clauses and terms: none (0), local (1) and recursive (2) minimization, or recursive minimization that takes reduction into account (3). Proofs and traces cover minimization (chain extension, `doc/proof-format.md`). |
 | `--earlytseitin` / `--no-earlytseitin` | on | QCIR only: quantify the variables that represent gates right after the innermost variable the gate depends on (see below). |
 | `--legacyanalyze` | off | Use the analysis of the previous solver (`analyze_qu`) in mode 0. |
+| `--conedeps` | off | QCIR only, experimental: a gate variable depends only on the variables its gate depends on, so more literals can be reduced (see "Dependencies by cones" below). Mode 0 without `--legacyanalyze`; not available with `--proof`, `--trace`, `--check` or `--cert`. `--conelimit=<n>` (64) bounds the set of variables stored per gate. |
 | `--elim` | off | Bounded variable elimination before the search and in inprocessing rounds (QCIR input, modes 0 and 1): existential gate variables by clause resolution, universal ones by cube resolution; a variable is eliminated only if it is rightmost in every constraint of its kind and occurs in no constraint of the other kind. Sub-options `--elimclause`, `--elimcube`, `--elimpre`, `--eliminp`, `--elimint`, `--elimbound`, `--elimboundmax`, `--elimsubsume`, `--elimocclim`, `--elimclslim`, `--elimticks`. |
 | `--vivify` | off | Vivification of learnt clauses and cubes in inprocessing rounds (modes 0 and 1). Sub-options `--vivifyclause`, `--vivifycube`, `--vivifyint`, `--vivifyticks`, `--vivifyonce`, `--vivifytier`. |
 | `--rootsimp`, `--tiers`, `--glueupdate`, `--reusetrail` | on | Root-level simplification, tiers of learnt constraints by glue (`--tier1glue=2`, `--tier2glue=6`, reductions every `--reduceint=300` conflicts, growing), glue update in analysis, trail reuse at restarts. |
@@ -161,6 +162,41 @@ Benchmark runs (`bench/run.py`) use the upper half of the machine's cores, one j
 (on 96 cores: `--cores 48-95 --jobs 48`); builds, fuzzing, proof checking and `tests/regress.sh` use
 the lower half (`taskset -c 0-47`). Both are computed from the number of cores; see
 `bench/README.md`.
+
+### Dependencies by cones
+
+The place of a gate variable in the prefix says that it depends on every
+variable to its left, although the value of a gate is a function of the
+variables in its cone only. With `--conedeps`, the existential variable of a
+gate (the one used in clauses) depends on
+
+- the universal variables in the cone of the gate, and
+- the universal variables left of an existential variable in the cone
+  (these are what the existential variables in the cone depend on),
+
+and dually for the universal variable of the gate, which is used in cubes. A
+literal is then reduced from a clause or cube when no variable of the other
+quantifier in it depends on its variable, and conflict analysis only resolves
+away the gate literals that depend on a literal it has to reduce. The second
+item is needed: for `forall(u) exists(y)` and `g = and(y)`, the variable of
+`g` depends on `u`, although `u` is not in the cone.
+
+Each gate variable stores the innermost variable of the other quantifier up to
+which it depends on everything (the innermost existential variable of the
+cone, for the existential gate variable), and the list of the variables of
+the cone beyond it. Lists of more than `--conelimit` variables are not stored;
+such a gate variable depends on everything up to the innermost variable of its
+cone, as without the option. Input variables keep the dependencies of their
+place in the prefix.
+
+All derivation steps go through the same reduction (learning, root-level
+simplification, elimination, vivification), so the option combines with the
+others in mode 0. The proof format assumes a linear prefix, so no proof or
+trace can be written and the internal checker is off. There is no certificate
+either: literals of the outermost block can be reduced from constraints that
+still contain gate variables, so the assignment the search ends with is not
+necessarily a winning move. Correctness is tested by fuzzing only
+(`tests/matrix.txt`, rows `conedeps*`).
 
 ## Testing
 

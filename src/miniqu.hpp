@@ -44,6 +44,24 @@ public:
   // under which tracers see the variable; 0 means 'var' itself (QDIMACS).
   void add_var (int var, Quant, bool decision = true, int proof_number = 0);
 
+  // Restricts the dependencies of the non-decision variable 'var'
+  // ('--conedeps'): instead of every variable declared before it, it
+  // depends on the variables declared up to and including 'upto' (0:
+  // none) and on those in 'extra'.  'upto' and 'extra' must be declared
+  // before 'var', and the variables in 'extra' have the other quantifier.
+  // Reduction then removes a literal from a constraint when no variable
+  // of the other quantifier in it depends on its variable.  The caller is
+  // responsible for soundness: the value of 'var' must be a function of
+  // the variables it is said to depend on, and of the variables those
+  // depend on.  After the last 'add_var', before the first 'add_original'
+  // and before a tracer is connected; mode 0 without '--legacyanalyze'
+  // only, and no tracer or internal checker can follow.  There is no
+  // certificate then either ('val', 'certificate'): reduction removes
+  // literals of the certificate block from constraints that still have
+  // gate variables, so the values the search ends with need not be a
+  // winning move.
+  void set_dependencies (int var, int upto, std::span<const int> extra);
+
   // Adds a clause or cube over declared variables.  Duplicate literals are
   // removed and a constraint with a literal and its negation is dropped, so
   // callers can pass the raw encoding of a gate.  'proof_gate' is the proof

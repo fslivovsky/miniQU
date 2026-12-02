@@ -15,7 +15,11 @@ namespace miniqu {
 // redundant gates removed and polarities computed.  With 'early_tseitin'
 // the variables of a gate are placed right after the innermost block of the
 // variables it depends on, otherwise innermost.
-void encode (const Circuit &, Solver &, bool early_tseitin);
+// A non-negative 'cone_limit' gives the gate variables the dependencies of
+// their cones ('Solver::set_dependencies', '--conedeps'), with lists of at
+// most that many variables.
+void encode (const Circuit &, Solver &, bool early_tseitin,
+             int cone_limit = -1);
 
 // Quantifier prefix and clauses of a QDIMACS file.
 void encode_qdimacs (const Qdimacs &, Solver &);

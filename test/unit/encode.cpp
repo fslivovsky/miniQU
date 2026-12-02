@@ -44,6 +44,37 @@ static void test_early () {
          }));
 }
 
+// '--conedeps': one call per gate variable, after the prefix.
+static void test_dependencies () {
+  const Circuit circuit = parse_qcir (write_file ("input.qcir", plain));
+  fake_reset ();
+  Solver solver;
+  encode (circuit, solver, true, 8);
+  Trace calls;
+  bool originals = false;
+  for (const FakeCall &call : fake_calls ()) {
+    originals = originals || call.type == FakeCall::Type::AddOriginal;
+    if (call.type != FakeCall::Type::SetDependencies)
+      continue;
+    CHECK (!originals);
+    std::string line = std::to_string (call.var) +
+                       " <= " + std::to_string (call.proof_number);
+    for (int v : call.lits)
+      line += " " + std::to_string (v);
+    calls.push_back (line);
+  }
+  // g1 = and (a, u): its existential variable 4 depends on u (right of
+  // a), its universal variable 5 on a (left of u).  g2 and g3 also depend
+  // on b: nothing universal is right of b, and b is right of u.
+  CHECK (calls == (Trace{"4 <= 1 2", "5 <= 2", "6 <= 3", "7 <= 2 3",
+                         "8 <= 3", "9 <= 2 3"}));
+
+  // Without the option there is no such call.
+  encoded (plain, true);
+  for (const FakeCall &call : fake_calls ())
+    CHECK (call.type != FakeCall::Type::SetDependencies);
+}
+
 static void test_late () {
   CHECK (encoded (plain, false) ==
          (Trace{
@@ -164,6 +195,7 @@ static void test_declares_complete () {
 }
 
 int main () {
+  test_dependencies ();
   set_verbosity (0);
   test_early ();
   test_late ();

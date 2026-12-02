@@ -278,4 +278,109 @@ std::vector<int> Circuit::gate_depths () const {
   return depth;
 }
 
+// The cones of '--conedeps'.  The value of a gate is a function of the
+// variables in its cone.  So the existential variable of the gate (used
+// in clauses) depends only on the universal variables in the cone and on
+// those that the existential variables in the cone depend on, which are
+// the universal variables to their left; dually for the universal
+// variable of the gate (used in cubes).  The universal variables left of
+// 'max_exists' are covered by that bound, so only those beyond it are
+// listed.
+//
+// A gate is finished when all its inputs are, as in 'gate_depths'.  The
+// list of a gate is the union of the lists of its inputs, cut at the new
+// bound; if the list of an input is unknown, the result is unknown too
+// unless the input lies entirely below the new bound.
+std::vector<Circuit::Cone> Circuit::cones (size_t limit) const {
+  std::vector<Quant> quant (static_cast<size_t> (variables_) + 1,
+                            Quant::Exists);
+  for (const Block &b : blocks_)
+    for (int v = b.first; v <= b.last; v++)
+      quant[static_cast<size_t> (v)] = b.quant;
+  std::vector<Cone> result (gate_table.size ());
+  std::vector<int> forall, exists;
+
+  const auto keep_beyond = [limit] (std::vector<int> &vars, int bound,
+                                    std::vector<int> &kept, bool &unknown) {
+    if (unknown)
+      return;
+    std::sort (vars.begin (), vars.end ());
+    vars.erase (std::unique (vars.begin (), vars.end ()), vars.end ());
+    for (int v : vars)
+      if (v > bound)
+        kept.push_back (v);
+    if (kept.size () > limit) {
+      kept.clear ();
+      kept.shrink_to_fit ();
+      unknown = true;
+    }
+  };
+
+  const auto finish = [&] (int number) {
+    Cone &cone = result[index_of_gate (number, variables_)];
+    forall.clear ();
+    exists.clear ();
+    const auto in = inputs (number);
+    for (int literal : in) {
+      const int input = std::abs (literal);
+      if (!is_gate (input)) {
+        if (quant[static_cast<size_t> (input)] == Quant::Exists) {
+          cone.max_exists = std::max (cone.max_exists, input);
+          exists.push_back (input);
+        } else {
+          cone.max_forall = std::max (cone.max_forall, input);
+          forall.push_back (input);
+        }
+      } else {
+        const Cone &child = result[index_of_gate (input, variables_)];
+        cone.max_exists = std::max (cone.max_exists, child.max_exists);
+        cone.max_forall = std::max (cone.max_forall, child.max_forall);
+        forall.insert (forall.end (), child.forall_beyond.begin (),
+                       child.forall_beyond.end ());
+        exists.insert (exists.end (), child.exists_beyond.begin (),
+                       child.exists_beyond.end ());
+      }
+    }
+    for (int literal : in) {
+      const int input = std::abs (literal);
+      if (!is_gate (input))
+        continue;
+      const Cone &child = result[index_of_gate (input, variables_)];
+      if (child.forall_unknown && child.innermost () > cone.max_exists)
+        cone.forall_unknown = true;
+      if (child.exists_unknown && child.innermost () > cone.max_forall)
+        cone.exists_unknown = true;
+    }
+    keep_beyond (forall, cone.max_exists, cone.forall_beyond,
+                 cone.forall_unknown);
+    keep_beyond (exists, cone.max_forall, cone.exists_beyond,
+                 cone.exists_unknown);
+  };
+
+  std::vector<uint8_t> started (gate_table.size (), 0);
+  std::vector<std::pair<int, uint32_t>> stack; // gate, next input
+  for (int root = variables_ + 1; root <= variables_ + gates (); root++) {
+    if (started[index_of_gate (root, variables_)])
+      continue;
+    started[index_of_gate (root, variables_)] = 1;
+    stack.push_back ({root, 0});
+    while (!stack.empty ()) {
+      auto &[number, next] = stack.back ();
+      const auto in = inputs (number);
+      if (next < in.size ()) {
+        const int input = std::abs (in[next++]);
+        if (is_gate (input) &&
+            !started[index_of_gate (input, variables_)]) {
+          started[index_of_gate (input, variables_)] = 1;
+          stack.push_back ({input, 0});
+        }
+      } else {
+        finish (number);
+        stack.pop_back ();
+      }
+    }
+  }
+  return result;
+}
+
 } // namespace miniqu

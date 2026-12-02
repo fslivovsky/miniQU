@@ -108,7 +108,7 @@ target_link_libraries(miniqu-fake-solver PUBLIC miniqu)
 # Unit tests of the frontend run against the fake solver, end-to-end tests
 # against the real one.
 set(MINIQU_FRONTEND_TESTS circuit parse_qcir parse_qdimacs encode)
-set(MINIQU_END_TO_END_TESTS regressions)
+set(MINIQU_END_TO_END_TESTS regressions cones)
 
 # One executable per file in test/unit, each a ctest test of the same name.
 add_custom_target(unit-tests)

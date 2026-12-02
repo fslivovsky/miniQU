@@ -3,6 +3,7 @@
 
 #include "lit.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -116,6 +117,23 @@ public:
   // For every proof number, the index of the innermost block containing a
   // variable it depends on (-1 if none; variables have their own block).
   std::vector<int> gate_depths () const;
+
+  // What the value of a gate depends on, for '--conedeps' (circuit.cpp).
+  // 'max_exists' and 'max_forall' are the innermost existential and
+  // universal variable in the cone of the gate (0 if none);
+  // 'forall_beyond' lists the universal variables of the cone right of
+  // 'max_exists', 'exists_beyond' the existential ones right of
+  // 'max_forall'.  A list that would have more than 'limit' entries is
+  // not kept ('..._unknown').
+  struct Cone {
+    int max_exists = 0, max_forall = 0;
+    std::vector<int> forall_beyond, exists_beyond;
+    bool forall_unknown = false, exists_unknown = false;
+    int innermost () const { return std::max (max_exists, max_forall); }
+  };
+
+  // One entry per gate, in the order of the proof numbers.
+  std::vector<Cone> cones (size_t limit) const;
 
   // --- Access
   // ----------------------------------------------------------------

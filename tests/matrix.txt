@@ -118,3 +118,11 @@ vivify-elim  | --vivify --vivifyint=50 --elim --elimint=50 | yes | vivifyrounds 
 vivify-all   | --vivify --vivifyint=20 --vivifytier=3 --no-vivifyonce -ccminmode=3 | yes | vivifyrounds vivified.clause vivified.cube | normal
 vivify-elim-inp | --vivify --vivifyint=1 --elim --no-elimpre --elimint=1 --rootsimpdelay=0 | yes | vivifyrounds eliminprounds | stress | 4
 vivify-gc    | --vivify --vivifyint=1 --reduceint=2 --tier1glue=0 --tier2glue=0 --gcfrac=0 --vivifytier=3 | yes | vivifyrounds reductions collections | stress | 4
+# Dependencies of gate variables by cones (--conedeps): mode 0 only, and no
+# proofs (the proof format has a linear prefix), so verdicts only.
+conedeps     | --conedeps                       | no  | conflicts restarts learned.clause learned.cube | normal
+conedeps-dl  | --conedeps -dl                   | no  | conflicts restarts learned.clause learned.cube dependencies | normal
+conedeps-lim0 | --conedeps -dl --conelimit=0    | no  | conflicts learned.clause learned.cube | normal
+conedeps-ccmin3 | --conedeps -dl -ccminmode=3   | no  | conflicts learned.clause learned.cube minimized | normal
+conedeps-noearly | --conedeps -no-earlytseitin  | no  | conflicts learned.clause learned.cube | normal
+conedeps-inp | --conedeps -dl --vivify --vivifyint=1 --elim --elimint=1 --rootsimpdelay=0 | no | vivifyrounds eliminprounds | normal

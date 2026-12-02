@@ -28,9 +28,26 @@ struct VarInfo {
   int proof;      // number under which tracers see it (positive)
 };
 
+// Dependencies of a primary variable that differ from its position in the
+// prefix ('--conedeps', ARCHITECTURE 4.6a): it depends on the secondary
+// variables below 'bound' and on those listed in 'extra'.  Without an
+// entry a variable depends on every secondary variable left of it.
+struct Dependencies {
+  Var bound;
+  std::vector<Var> extra;
+};
+
 struct Prefix {
   std::vector<Block> blocks;
   std::vector<VarInfo> vars;
+
+  // Per variable, empty unless some variable was given dependencies; then
+  // 'cones[v].bound' is 'v' for the variables that were not.
+  std::vector<Dependencies> cones;
+  mutable std::vector<uint8_t> cone_marks; // scratch of 'qreduce'
+
+  bool has_cones () const { return !cones.empty (); }
+  void set_dependencies (Var, Var bound, std::span<const Var> extra);
 
   Var size () const { return static_cast<Var> (vars.size ()); }
 
@@ -46,11 +63,14 @@ struct Prefix {
   }
 
   // Removes every secondary literal to the right of all primary ones
-  // (ARCHITECTURE 4.6), keeping the order of the others.
+  // (ARCHITECTURE 4.6), keeping the order of the others.  With cones:
+  // every secondary literal that no primary variable of 'lits' depends on.
   void qreduce (std::vector<Lit> &lits, Kind) const;
+  void qreduce_cones (std::vector<Lit> &lits, Kind) const;
 
   // The number of literals of sorted 'lits' that 'qreduce' keeps (a
-  // prefix); for callers that need to know which ones it removes.
+  // prefix); for callers that need to know which ones it removes.  It
+  // ignores cones, so with them 'qreduce' may remove more.
   size_t reduced_size (std::span<const Lit> lits, Kind) const;
 
   // Whether 'qreduce' empties 'lits' (any order): no primary literal.

@@ -74,6 +74,15 @@ void Solver::add_var (int var, Quant quant, bool decision,
   record (std::move (call));
 }
 
+void Solver::set_dependencies (int var, int upto,
+                               std::span<const int> extra) {
+  FakeCall call{FakeCall::Type::SetDependencies};
+  call.var = var;
+  call.proof_number = upto;
+  call.lits.assign (extra.begin (), extra.end ());
+  record (std::move (call));
+}
+
 void Solver::add_original (Kind kind, std::span<const int> lits,
                            int proof_gate) {
   (kind == Kind::Clause ? fake_counts ().clauses : fake_counts ().cubes)++;

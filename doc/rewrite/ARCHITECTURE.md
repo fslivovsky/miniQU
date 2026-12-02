@@ -500,6 +500,46 @@ Naming: the word "reduce" alone always means reduction of the learnt
 database (`reduce.cpp`, as in CaDiCaL); universal/existential reduction is
 `qreduce`.
 
+#### 4.6a Dependencies by cones (`--conedeps`, added after the hand-over)
+
+Experimental, QCIR input in mode 0 without `--legacyanalyze`; no tracer, no
+internal checker and no certificate (README, "Dependencies by cones").
+
+- Data: `Prefix::cones`, one `Dependencies {bound, extra}` per variable, empty
+  unless the option is on. A primary variable depends on the secondary
+  variables below `bound` and on those in `extra`; for a variable without
+  restricted dependencies `bound` is its own index, which is the rule above.
+  Restricted dependencies are always a subset of what the position gives
+  (`bound <= v`, every listed variable is left of `v`).
+- Front end: `Circuit::cones (limit)` computes, per gate, the innermost
+  existential and universal variable of the cone and the variables of each
+  quantifier beyond the innermost one of the other; `Encoder::add_dependencies`
+  passes them through `Solver::set_dependencies` after the prefix and before
+  the first constraint.
+- `qreduce` (`qreduce_cones`) removes every secondary literal that no primary
+  variable of the constraint depends on. It is the only reduction that uses
+  cones: `reduced_size` (originals, initial cubes) and the bounds of
+  `--ccminmode=3` keep the linear rule, which removes a subset and is
+  therefore sound with cones too. A constraint reduced with cones is also
+  reduced in the linear sense, which is what `check_invariants` checks.
+- `analyze_q` replaces "primary literal right of the leftmost blocked
+  variable" by "primary literal that depends on a blocked variable"
+  (`depends_on_blocked`): below the bound by comparison with the leftmost
+  blocked variable, in the list by a scan (`seen` and level at least the pivot
+  level). The set of blocked variables does not change once the asserting
+  literal is found (every literal resolved afterwards was assigned on a lower
+  level, and so were the literals of its reason), so the count of literals
+  still to resolve stays exact. A decision that is in the way is an input
+  variable with linear dependencies, so `learn_dependency (pivot, blocked)`
+  is as before.
+- Soundness argument (not formalised, not covered by the Lean checker): the
+  formula with gate variables is equivalent to the DQBF in which each gate
+  variable has the dependency set above, because setting every gate variable
+  to the value of its gate is a strategy with these dependencies that
+  satisfies the encoding (also with the Plaisted-Greenbaum encoding, which
+  only drops constraints); reduction with respect to dependency sets is sound
+  there. Clauses and cubes are separate calculi with separate gate variables.
+
 ### 4.7 The three modes
 
 `--mode` selects propagation and learning; one value for the whole run.

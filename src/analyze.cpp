@@ -31,6 +31,12 @@
 // counts, as in the old code.  Since b >= the pivot level, backtracking
 // below p unassigns b too.
 //
+// With '--conedeps' a primary literal is in the way of reducing a blocked
+// literal only if its variable depends on that literal's variable
+// ('depends_on_blocked', ARCHITECTURE 4.6a): "left of every blocked
+// literal" and "right of the leftmost blocked literal" above then read
+// "depends on no blocked literal" and "depends on a blocked literal".
+//
 // Root-level literals stay in the learnt constraint (porting note 5).  All
 // comparisons of variables are index comparisons (INV-ORDER); 'no_var' is
 // greater than every variable, so "no blocked variable" needs no case.
@@ -81,6 +87,27 @@ void Internal::analyze_q (Ref conflict) {
   Var asserting = no_var; // the asserting variable once found
   int remaining = 0;      // primary literals that may have to be resolved
 
+  // Whether the primary variable 'v' is in the way of reducing a blocked
+  // literal.  With cones ('--conedeps') that is no longer "right of the
+  // leftmost blocked variable": 'v' depends on the secondary variables
+  // below its bound and on the listed ones, and a listed one is blocked
+  // if it is in the resolvent ('seen'; secondary literals never leave it)
+  // on the pivot level or above.
+  const bool cones = prefix.has_cones ();
+  const auto depends_on_blocked = [&] (Var v) {
+    if (!cones)
+      return v > blocked;
+    if (blocked == no_var)
+      return false;
+    const Dependencies &d = prefix.cones[v];
+    if (blocked < d.bound)
+      return true;
+    for (Var u : d.extra)
+      if (seen[u] && level (u) >= pivot_level)
+        return true;
+    return false;
+  };
+
   // Adds the literals of a constraint from position 'from' on.
   const auto add = [&] (Ref ref, uint32_t from) {
     Constraint &c = deref (arena, ref);
@@ -100,7 +127,7 @@ void Internal::analyze_q (Ref conflict) {
       const int lvl = level (v);
       if (prefix.is_primary (kind, v)) {
         level_count[(size_t) lvl]++;
-        remaining += asserting == no_var || v > blocked;
+        remaining += asserting == no_var || depends_on_blocked (v);
       } else if (lvl >= pivot_level)
         blocked = std::min (blocked, v);
       else
@@ -117,7 +144,7 @@ void Internal::analyze_q (Ref conflict) {
       assert (i > 0);
       pivot = var (trail[--i]);
     } while (!seen[pivot] || !prefix.is_primary (kind, pivot) ||
-             (asserting != no_var && pivot < blocked));
+             (asserting != no_var && !depends_on_blocked (pivot)));
 
     if (asserting == no_var) {
       // Secondary literals on the levels the pivot level moves past are
@@ -126,15 +153,15 @@ void Internal::analyze_q (Ref conflict) {
         blocked =
             std::min (blocked, level_blocked[(size_t) pivot_level - 1]);
       if (pivot_level > 0 && level_count[(size_t) pivot_level] == 1 &&
-          pivot < blocked) {
+          !depends_on_blocked (pivot)) {
         asserting = pivot;
         LOG ("asserting variable %u, blocked from %u", pivot + 1,
              blocked + 1);
         remaining = 0;
         for (Lit l : analyzed) {
           const Var v = var (l);
-          remaining +=
-              seen[v] && prefix.is_primary (kind, v) && v > blocked;
+          remaining += seen[v] && prefix.is_primary (kind, v) &&
+                       depends_on_blocked (v);
         }
         continue;
       }

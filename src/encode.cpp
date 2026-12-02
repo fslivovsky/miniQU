@@ -94,6 +94,27 @@ class Encoder {
     }
   }
 
+  // Dependencies by cones ('Circuit::cones').  The existential variable
+  // of a gate depends on the universal variables up to 'max_exists' and
+  // on the listed ones; if the list is unknown, on all up to the
+  // innermost variable of the cone, which is what its place in the prefix
+  // says with 'early_tseitin'.  Dually for the universal variable.
+  void add_dependencies (int limit) {
+    const std::vector<Circuit::Cone> cones =
+        circuit.cones (static_cast<size_t> (limit));
+    for (int p = n + 1; p <= n + circuit.gates (); p++) {
+      const Circuit::Cone &c = cones[static_cast<size_t> (p - n - 1)];
+      solver.set_dependencies (gate_var (p, Quant::Exists),
+                               c.forall_unknown ? c.innermost ()
+                                                : c.max_exists,
+                               c.forall_beyond);
+      solver.set_dependencies (gate_var (p, Quant::Forall),
+                               c.exists_unknown ? c.innermost ()
+                                                : c.max_forall,
+                               c.exists_beyond);
+    }
+  }
+
   void add_constraint (Kind kind, int proof_gate) {
     solver.add_original (kind, scratch, proof_gate);
     scratch.clear ();
@@ -136,8 +157,10 @@ public:
   Encoder (const Circuit &c, Solver &s)
       : circuit (c), solver (s), n (c.variables ()) {}
 
-  void encode (bool early_tseitin) {
+  void encode (bool early_tseitin, int cone_limit) {
     add_prefix (early_tseitin);
+    if (cone_limit >= 0)
+      add_dependencies (cone_limit);
     add_constraints (Kind::Clause);
     add_constraints (Kind::Cube);
   }
@@ -145,9 +168,10 @@ public:
 
 } // namespace
 
-void encode (const Circuit &circuit, Solver &solver, bool early_tseitin) {
+void encode (const Circuit &circuit, Solver &solver, bool early_tseitin,
+             int cone_limit) {
   solver.declare_complete_encoding ();
-  Encoder (circuit, solver).encode (early_tseitin);
+  Encoder (circuit, solver).encode (early_tseitin, cone_limit);
 }
 
 void encode_qdimacs (const Qdimacs &formula, Solver &solver) {
