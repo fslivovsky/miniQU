@@ -191,16 +191,12 @@ place in the prefix.
 
 With cones, conflict analysis can stop at an asserting gate literal while the
 clause still contains many gate literals and the universal literals of earlier
-decision levels. On some families (the 2QBF instances `klieber2017q`) such
-clauses are much weaker than the clauses over input variables learnt without
-the option. `--conemode` (experimental) resolves away more literals after the
-asserting literal is found: with `1`, those right of the leftmost literal
-that has to be reduced, as without cones; with `2`, those that depend on a
-literal of the other quantifier that is still in the constraint. The result
-is learnt only if reduction then leaves no literal of the other quantifier in
-it; otherwise the constraint from before these resolutions is learnt. Where
-the extra resolutions cannot remove those literals they only replace gate
-literals by input literals, which makes the constraint weaker.
+decision levels, so learnt constraints are about twice as long as without the
+option. Minimisation makes up for that, and the two belong together: at 900 s
+on the 376 QCIR instances of the QBF Gallery set, `-dl --conedeps
+--ccminmode=3` solved 215, `-dl --ccminmode=3` 206, `-dl --conedeps` 209 and
+`-dl` 203, with `--conedeps --ccminmode=3` a third faster than `--conedeps`
+alone and no slower than `-dl`.
 
 `--ccminmode=3` uses the same dependencies: a literal is removed if resolving
 it away only introduces literals that no remaining literal of the other

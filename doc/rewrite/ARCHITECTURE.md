@@ -532,6 +532,18 @@ internal checker and no certificate (README, "Dependencies by cones").
   still to resolve stays exact. A decision that is in the way is an input
   variable with linear dependencies, so `learn_dependency (pivot, blocked)`
   is as before.
+- Minimisation: `--ccminmode=3` decides with the same dependencies which
+  introduced secondary literals the reduction removes (`bounded_cones` in
+  `minimize.cpp`).
+- Tried and removed (`--conemode`, commits f43ec6a to cc70f55): resolving
+  away further primary literals after the asserting literal is found, those
+  that depend on a secondary literal still in the resolvent, so that
+  reduction removes all secondary literals. It made the 2QBF family
+  klieber2017q six times faster, but at 900 s on the whole set it solved
+  fewer instances than plain `--conedeps` (204 against 209) and, on top of
+  `--ccminmode=3`, 211 against 215 with jctc seven times slower; for cubes it
+  was a loss almost everywhere. Variants tried: clauses only, and learning
+  the result only if no secondary literal is left.
 - Soundness argument (not formalised, not covered by the Lean checker): the
   formula with gate variables is equivalent to the DQBF in which each gate
   variable has the dependency set above, because setting every gate variable
