@@ -30,11 +30,9 @@ namespace miniqu {
           "gate variables depend only on the cone of their gate (QCIR " \
           "input, mode 0, no proof; experimental)") \
   OPTION (conemode, 0, 0, 2, \
-          "with conedeps, also resolve away: 0=nothing more, 1=literals " \
-          "right of a reduced literal, 2=literals that depend on a " \
-          "literal that stays") \
-  OPTION (conemodecubes, 0, 0, 1, \
-          "apply conemode to cubes too (else to clauses only)") \
+          "with conedeps, resolve away more literals if that removes " \
+          "all literals of the other quantifier: 1=those right of a " \
+          "reduced literal, 2=those that depend on such a literal") \
   OPTION (conelimit, 64, 0, 1000000000, \
           "largest set of variables stored per gate, with conedeps") \
   OPTION (phasesaving, 2, 0, 2, "0=none, 1=limited, 2=full") \

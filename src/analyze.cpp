@@ -200,19 +200,38 @@ void Internal::analyze_q (Ref conflict) {
   //      bring in a secondary literal that an earlier literal on the
   //      trail depends on).
   //
-  // For cubes only with '--conemodecubes': there the passes made things
-  // worse wherever they were tried (jctc4-fail: 0.6 s with clauses only,
-  // a time-out with cubes only, which then learns 17 times as many cubes
-  // of the same length).
+  // The result of the passes is learnt only if reduction then leaves no
+  // secondary literal in it, and they are run only if the resolvent has
+  // one after reduction; otherwise the resolvent from before the passes
+  // is learnt ('analyze_fallback').  Without this test the passes are a
+  // loss wherever they cannot get rid of the secondary literals: they
+  // replace gate literals by input literals and bring in more secondary
+  // literals, so the constraint holds in fewer situations.  Measured for
+  // cubes (literals per cube before and after the passes): klieber2017q-
+  // 078-19-t1 9.0 -> 25.2 existential literals, jctc4-fail 76 -> 130;
+  // jctc4-fail went from 0.3 s to a time-out, and jctc1-pass timed out
+  // with the passes on clauses alone.  "Fewer secondary literals" as the
+  // test was not enough (ci...c#200.w#6.s#6 still timed out).
   //
   // Decisions and root literals stay.  A literal brought in here can
   // again be in the way of reducing a blocked literal and is then
   // resolved away too; if it is a decision, the resolvent from before
-  // these passes is learnt ('analyze_fallback').  Every resolved
+  // these passes is learnt as well.  Every resolved
   // literal was assigned below the asserting level, and so were the
   // literals of its reason, so the result is still asserting.
-  if (cones && opts.conemode && asserting != no_var &&
-      (kind == Kind::Clause || opts.conemodecubes)) {
+  // Whether reduction leaves a secondary literal in the resolvent;
+  // 'derived' is the scratch copy.
+  const auto keeps_secondary = [&] {
+    derived.clear ();
+    for (Lit l : analyzed)
+      if (seen[var (l)])
+        derived.push_back (l);
+    prefix.qreduce (derived, kind);
+    return std::any_of (derived.begin (), derived.end (), [&] (Lit l) {
+      return !prefix.is_primary (kind, var (l));
+    });
+  };
+  if (cones && opts.conemode && asserting != no_var && keeps_secondary ()) {
     std::vector<Lit> &fallback = analyze_fallback;
     fallback.clear ();
     for (Lit l : analyzed)
@@ -262,6 +281,12 @@ void Internal::analyze_q (Ref conflict) {
         add (vtab[p].reason, 1);
         changed = opts.conemode == 2;
       }
+    }
+    if (keeps_secondary ()) {
+      derived = fallback;
+      clear_analyzed ();
+      learn (kind, asserting);
+      return;
     }
   }
 
