@@ -1070,9 +1070,11 @@ be forgotten. Proof files are written through a 1 MiB buffer and flushed at
 `conclude`. **Signal handlers write nothing**: the handler in `signal.cpp`
 only calls `Solver::terminate ()`, which sets an atomic flag; the search loop
 sees the flag and returns "unknown"; `app.cpp` then calls
-`Solver::flush_proof ()`, prints statistics and exits. A second signal while
+`Solver::flush_proof ()`, prints statistics and exits. A SIGINT while
 this is in progress terminates the process at once, without flushing (a
-truncated proof of an unfinished run is worthless either way).
+truncated proof of an unfinished run is worthless either way); a repeated
+SIGTERM or SIGXCPU is ignored, since GNU `timeout` and the CPU limit send
+them more than once.
 
 Proof support matrix: QCIR input, modes 0 and 1, with or without `--dl`.
 Requests outside it (QDIMACS input, mode 2) are rejected at start-up with the

@@ -177,6 +177,8 @@ add_test(NAME regress-limits
          COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_regress_limits.sh
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 set_tests_properties(regress-limits PROPERTIES ENVIRONMENT REGRESS_WORK=${CMAKE_BINARY_DIR}/regress)
+add_test(NAME signals
+         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_signals.sh $<TARGET_FILE:miniQU>)
 add_test(NAME qcir-eval
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_qcir_eval.py)
 

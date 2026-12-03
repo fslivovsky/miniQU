@@ -6,6 +6,16 @@
 // has returned.  This reproduces the old binary: a signal while parsing
 // ends the run with exit code 1, a signal during the search ends it with
 // "INDETERMINATE" and exit code 0, which is also how a CPU limit ends.
+//
+// Once the solver has been asked to stop, only SIGINT ends the process at
+// once (a second Ctrl-C for a run that does not come back).  Further
+// SIGTERM and SIGXCPU are ignored, because they are sent more than once
+// as a matter of course: GNU 'timeout' without '--foreground' signals its
+// child and then the child's process group, and the kernel repeats
+// SIGXCPU every second past the soft CPU limit.  With an immediate exit on
+// any second signal, most runs ended by 'timeout' printed neither
+// statistics nor a result line.  A run that ignores them is ended by
+// SIGKILL ('timeout -k', the hard CPU limit).
 
 #include "signal.hpp"
 #include "miniqu.hpp"
@@ -23,11 +33,15 @@ std::atomic<int> caught = 0;
 
 constexpr int signals[] = {SIGINT, SIGTERM, SIGXCPU};
 
-extern "C" void handle (int) {
+extern "C" void handle (int sig) {
   Solver *solver = target.load ();
-  if (!caught.fetch_add (1) && solver) {
-    solver->terminate ();
-    return;
+  if (solver) {
+    if (!caught.fetch_add (1)) {
+      solver->terminate ();
+      return;
+    }
+    if (sig != SIGINT)
+      return;
   }
   static const char message[] = "c interrupted\n";
   [[maybe_unused]] const ssize_t ignored =

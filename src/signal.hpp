@@ -13,8 +13,9 @@ class Solver;
 void catch_signals ();
 
 // From now on the first signal asks the solver to stop ('terminate' sets a
-// flag, so that the run ends with "unknown" and statistics are printed);
-// a second one ends the process at once.
+// flag, so that the run ends with "unknown" and statistics are printed).
+// After it a SIGINT ends the process at once; further SIGTERM and SIGXCPU
+// are ignored (GNU 'timeout' and the CPU limit send them repeatedly).
 void forward_signals (Solver &);
 
 } // namespace miniqu
