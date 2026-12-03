@@ -198,6 +198,10 @@ asserting literal is found: with `1`, those right of the leftmost literal
 that has to be reduced, as without cones; with `2`, those that depend on a
 literal of the other quantifier that is still in the constraint.
 
+`--ccminmode=3` uses the same dependencies: a literal is removed if resolving
+it away only introduces literals that no remaining literal of the other
+quantifier depends on.
+
 All derivation steps go through the same reduction (learning, root-level
 simplification, elimination, vivification), so the option combines with the
 others in mode 0. The proof format assumes a linear prefix, so no proof or

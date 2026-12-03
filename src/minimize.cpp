@@ -23,6 +23,24 @@
 //              the asserting level is never removed, and the recursion is
 //              cut at depth 1000 (as the old code).
 //
+// With '--conedeps' the reduction after minimisation removes a secondary
+// literal when no primary literal that is kept depends on its variable
+// (ARCHITECTURE 4.6a), which need not be a position in the prefix, so
+// ccminmode 3 has no bound to sort by ('bounded_cones').  A primary
+// literal can be removed if the recursion over its reasons ends in
+// literals of C and in secondary literals that no kept primary literal
+// depends on.  Which literals are kept is the least set K such that K
+// holds the asserting literal, the literals that cannot be resolved away
+// at all (a decision, a reason of the other kind, the asserting level,
+// the depth limit: this does not depend on K), and every literal whose
+// removal would introduce a secondary literal that a member of K depends
+// on.  It is computed by rounds: each round checks the literals not in K
+// against the dependencies of K and adds those that fail, until a round
+// adds none.  K only grows, so a literal found not removable stays so;
+// "removable" is cached per round.  The secondary literals of C all stay
+// for the reduction.  Without cones the same set is what the sort by
+// bounds finds.
+//
 // In mode 1 the asserting literal may be secondary; the analysis then
 // leaves a primary literal right of it, and the reduction keeps it only as
 // long as one stays.  If the mode would remove all of them, the
@@ -125,6 +143,7 @@ public:
   size_t basic (std::vector<Lit> &lits);
   size_t deep (std::vector<Lit> &lits);
   size_t bounded (std::vector<Lit> &lits);
+  size_t bounded_cones (std::vector<Lit> &lits);
 
   void extend_chain (std::span<const Lit> removed);
 
@@ -142,6 +161,11 @@ public:
 
   // The number of literals of 'lits' that reduction keeps.
   size_t reduced_size (const std::vector<Lit> &lits) const {
+    if (s.prefix.has_cones ()) {
+      std::vector<Lit> copy (lits);
+      s.prefix.qreduce (copy, kind);
+      return copy.size ();
+    }
     Var rightmost = no_var;
     for (Lit l : lits)
       if (s.prefix.is_primary (kind, var (l)) &&
@@ -172,6 +196,9 @@ private:
   bool locally_redundant (Var v) const;
   bool redundant (Lit p);
   Var bound (Lit, int asserting_level, int depth);
+  bool resolvable (Var, int asserting_level, int depth);
+  bool independent (Var, Var bound, int depth);
+  void keep (Var, Var &bound);
 
   bool resolved_away (Var removed) const {
     return s.opts.ccminmode != 3 || s.prefix.is_primary (kind, removed);
@@ -306,6 +333,119 @@ size_t Minimize::bounded (std::vector<Lit> &lits) {
   return kept + 1;
 }
 
+// Whether the primary variable 'v' can be resolved away at all, down to
+// literals of C and secondary literals, whatever those are.  Cached in
+// 'seen' ('removable' / 'failed').
+bool Minimize::resolvable (Var v, int asserting_level, int depth) {
+  if (depth > max_depth)
+    return false;
+  if (s.seen[v] & (removable | failed))
+    return s.seen[v] & removable;
+  bool result = s.level (v) != asserting_level;
+  const Constraint *c = result ? same_kind_reason (v) : nullptr;
+  result = c != nullptr;
+  for (uint32_t i = 1; result && i < c->size (); i++) {
+    const Var u = var ((*c)[i]);
+    if (!(s.seen[u] & in_learnt) && s.prefix.is_primary (kind, u))
+      result = resolvable (u, asserting_level, depth + 1);
+  }
+  mark (v, result ? removable : failed);
+  return result;
+}
+
+// Whether resolving away the resolvable variable 'v' introduces no
+// secondary variable that a kept primary literal depends on: none below
+// 'bound' and none flagged in 'depended'.
+bool Minimize::independent (Var v, Var bound, int depth) {
+  if (depth > max_depth)
+    return false;
+  if (m.stamp[v] >> 1 == m.round)
+    return !(m.stamp[v] & 1);
+  const Constraint *c = same_kind_reason (v);
+  assert (c);
+  bool result = true;
+  for (uint32_t i = 1; result && i < c->size (); i++) {
+    const Var u = var ((*c)[i]);
+    if (s.seen[u] & in_learnt)
+      continue;
+    if (s.prefix.is_primary (kind, u))
+      result = independent (u, bound, depth + 1);
+    else
+      result = u >= bound && !m.depended[u];
+  }
+  m.stamp[v] = 2 * m.round + !result;
+  return result;
+}
+
+// The primary variable 'v' stays in the constraint.
+void Minimize::keep (Var v, Var &bound) {
+  const Dependencies &d = s.prefix.cones[v];
+  bound = std::max (bound, d.bound);
+  for (Var u : d.extra)
+    if (!m.depended[u]) {
+      m.depended[u] = 1;
+      m.listed.push_back (u);
+    }
+}
+
+size_t Minimize::bounded_cones (std::vector<Lit> &lits) {
+  const size_t vars = s.prefix.size ();
+  if (m.stamp.size () < vars) {
+    m.stamp.resize (vars, 0);
+    m.depended.resize (vars, 0);
+  }
+  // Stamps of earlier calls are below twice the current round.
+  if (m.round > UINT32_MAX / 2 - 2) {
+    std::fill (m.stamp.begin (), m.stamp.end (), 0);
+    m.round = 0;
+  }
+  const int asserting_level = s.level (var (lits[0]));
+  assert (s.prefix.is_primary (kind, var (lits[0])));
+  Var bound = 0;
+  keep (var (lits[0]), bound);
+  // Positions of the candidates still to decide; 'lits[i]' is set to
+  // 'lit_undef' below for the ones that are removed.
+  std::vector<std::pair<Var, Lit>> &candidates = m.keys;
+  candidates.clear ();
+  for (size_t i = 1; i < lits.size (); i++) {
+    const Var v = var (lits[i]);
+    if (!s.prefix.is_primary (kind, v))
+      continue;
+    if (resolvable (v, asserting_level, 0))
+      candidates.emplace_back (v, lits[i]);
+    else
+      keep (v, bound);
+  }
+  for (bool changed = true; changed && !candidates.empty ();) {
+    changed = false;
+    m.round++;
+    size_t j = 0;
+    for (size_t i = 0; i < candidates.size (); i++) {
+      const Var v = candidates[i].first;
+      if (independent (v, bound, 0))
+        candidates[j++] = candidates[i];
+      else {
+        keep (v, bound);
+        changed = true;
+      }
+    }
+    candidates.resize (j);
+  }
+  m.round++;
+  for (Var u : m.listed)
+    m.depended[u] = 0;
+  m.listed.clear ();
+  // The remaining candidates are removed; 'chained' marks them here.
+  for (const auto &candidate : candidates)
+    mark (candidate.first, chained);
+  const auto removed = [this] (Lit l) { return s.seen[var (l)] & chained; };
+  const auto middle = std::stable_partition (
+      lits.begin () + 1, lits.end (), [&] (Lit l) { return !removed (l); });
+  for (const auto &candidate : candidates)
+    s.seen[candidate.first] &= (uint8_t) ~chained;
+  return (size_t) (middle - lits.begin ());
+}
+
 // The marking pass of the header comment, then the reason ids in reverse
 // trail order.  'Minimizer::resolved' doubles as the work list.
 void Minimize::extend_chain (std::span<const Lit> removed) {
@@ -356,7 +496,8 @@ void Internal::minimize (std::vector<Lit> &lits, Kind kind) {
     kept = pass.deep (lits);
     break;
   default:
-    kept = pass.bounded (lits);
+    kept = prefix.has_cones () ? pass.bounded_cones (lits)
+                               : pass.bounded (lits);
     break;
   }
   if (!pass.keeps_asserting (lits, kept))

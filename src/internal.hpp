@@ -110,7 +110,15 @@ struct LongDistanceAnalysis {
 // cached (ccminmode 3); 'stack' is the explicit recursion of ccminmode 2;
 // 'keys' pairs each literal with its bound; 'resolved' collects, with a
 // proof, the variables whose reasons justify the removal in the chain.
+// With cones ('bounded_cones'): 'stamp[v]' is twice the round in which 'v'
+// was found removable, plus one if it was found not removable; 'depended'
+// flags the secondary variables listed for a primary literal that is kept
+// and 'listed' collects them.
 struct Minimizer {
+  std::vector<uint32_t> stamp;
+  uint32_t round = 0;
+  std::vector<uint8_t> depended;
+  std::vector<Var> listed;
   std::vector<Var> touched;
   std::vector<Var> bound;
   std::vector<std::pair<uint32_t, Lit>> stack;
