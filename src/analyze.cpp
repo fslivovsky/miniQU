@@ -200,12 +200,24 @@ void Internal::analyze_q (Ref conflict) {
   //      bring in a secondary literal that an earlier literal on the
   //      trail depends on).
   //
-  // Decisions and root literals stay unless they are in the way of
-  // reducing a blocked literal, which the literals brought in here can be
-  // again; that case is handled as in the loop above.  Every resolved
+  // For cubes only with '--conemodecubes': there the passes made things
+  // worse wherever they were tried (jctc4-fail: 0.6 s with clauses only,
+  // a time-out with cubes only, which then learns 17 times as many cubes
+  // of the same length).
+  //
+  // Decisions and root literals stay.  A literal brought in here can
+  // again be in the way of reducing a blocked literal and is then
+  // resolved away too; if it is a decision, the resolvent from before
+  // these passes is learnt ('analyze_fallback').  Every resolved
   // literal was assigned below the asserting level, and so were the
   // literals of its reason, so the result is still asserting.
-  if (cones && opts.conemode && asserting != no_var) {
+  if (cones && opts.conemode && asserting != no_var &&
+      (kind == Kind::Clause || opts.conemodecubes)) {
+    std::vector<Lit> &fallback = analyze_fallback;
+    fallback.clear ();
+    for (Lit l : analyzed)
+      if (seen[var (l)])
+        fallback.push_back (l);
     for (bool changed = true; changed;) {
       changed = false;
       Var leftmost = no_var;
@@ -220,12 +232,14 @@ void Internal::analyze_q (Ref conflict) {
         // way of reducing a blocked literal.
         const bool needed = depends_on_blocked (p);
         if (needed && vtab[p].reason == Ref::none) {
-          if (!opts.dl)
-            fatal ("internal error: decision %u in the way of reducing "
-                   "%u without dependency learning",
-                   p + 1, blocked + 1);
+          // The extra resolutions led to a decision that would have to
+          // be resolved away.  The resolvent before them was a complete
+          // result, so it is learnt instead (learning a dependency here
+          // made runs of conflicts without a learnt constraint:
+          // jctc4-fail went from 0.2 s to a time-out).
+          derived = fallback;
           clear_analyzed ();
-          learn_dependency (p, blocked);
+          learn (kind, asserting);
           return;
         }
         if (!needed) {

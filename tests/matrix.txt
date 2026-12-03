@@ -130,3 +130,4 @@ conedeps-inp | --conedeps -dl --vivify --vivifyint=1 --elim --elimint=1 --rootsi
 conedeps-mode1 | --conedeps -dl --conemode=1  | no  | conflicts learned.clause learned.cube dependencies | normal
 conedeps-mode2 | --conedeps -dl --conemode=2  | no  | conflicts learned.clause learned.cube dependencies | normal
 conedeps-mode2-nodl | --conedeps --conemode=2 | no  | conflicts learned.clause learned.cube | normal
+conedeps-mode2-cubes | --conedeps -dl --conemode=2 --conemodecubes | no | conflicts learned.clause learned.cube | normal

@@ -33,6 +33,8 @@ namespace miniqu {
           "with conedeps, also resolve away: 0=nothing more, 1=literals " \
           "right of a reduced literal, 2=literals that depend on a " \
           "literal that stays") \
+  OPTION (conemodecubes, 0, 0, 1, \
+          "apply conemode to cubes too (else to clauses only)") \
   OPTION (conelimit, 64, 0, 1000000000, \
           "largest set of variables stored per gate, with conedeps") \
   OPTION (phasesaving, 2, 0, 2, "0=none, 1=limited, 2=full") \

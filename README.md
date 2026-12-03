@@ -196,7 +196,9 @@ clauses are much weaker than the clauses over input variables learnt without
 the option. `--conemode` (experimental) resolves away more literals after the
 asserting literal is found: with `1`, those right of the leftmost literal
 that has to be reduced, as without cones; with `2`, those that depend on a
-literal of the other quantifier that is still in the constraint.
+literal of the other quantifier that is still in the constraint. This is done for
+clauses only unless `--conemodecubes` is given: for cubes it made the search
+slower on every instance it was tried on.
 
 `--ccminmode=3` uses the same dependencies: a literal is removed if resolving
 it away only introduces literals that no remaining literal of the other
