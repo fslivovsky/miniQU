@@ -189,6 +189,15 @@ such a gate variable depends on everything up to the innermost variable of its
 cone, as without the option. Input variables keep the dependencies of their
 place in the prefix.
 
+With cones, conflict analysis can stop at an asserting gate literal while the
+clause still contains many gate literals and the universal literals of earlier
+decision levels. On some families (the 2QBF instances `klieber2017q`) such
+clauses are much weaker than the clauses over input variables learnt without
+the option. `--conemode` (experimental) resolves away more literals after the
+asserting literal is found: with `1`, those right of the leftmost literal
+that has to be reduced, as without cones; with `2`, those that depend on a
+literal of the other quantifier that is still in the constraint.
+
 All derivation steps go through the same reduction (learning, root-level
 simplification, elimination, vivification), so the option combines with the
 others in mode 0. The proof format assumes a linear prefix, so no proof or

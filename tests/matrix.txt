@@ -126,3 +126,6 @@ conedeps-lim0 | --conedeps -dl --conelimit=0    | no  | conflicts learned.clause
 conedeps-ccmin3 | --conedeps -dl -ccminmode=3   | no  | conflicts learned.clause learned.cube minimized | normal
 conedeps-noearly | --conedeps -no-earlytseitin  | no  | conflicts learned.clause learned.cube | normal
 conedeps-inp | --conedeps -dl --vivify --vivifyint=1 --elim --elimint=1 --rootsimpdelay=0 | no | vivifyrounds eliminprounds | normal
+conedeps-mode1 | --conedeps -dl --conemode=1  | no  | conflicts learned.clause learned.cube dependencies | normal
+conedeps-mode2 | --conedeps -dl --conemode=2  | no  | conflicts learned.clause learned.cube dependencies | normal
+conedeps-mode2-nodl | --conedeps --conemode=2 | no  | conflicts learned.clause learned.cube | normal

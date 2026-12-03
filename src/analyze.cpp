@@ -185,6 +185,72 @@ void Internal::analyze_q (Ref conflict) {
     add (reason, 1);
   }
 
+  // '--conemode' (experimental).  With cones the analysis can stop at an
+  // asserting gate literal long before the literals of the other
+  // quantifier are gone: on 2QBF instances (klieber2017q) the learnt
+  // clauses then keep dozens of gate literals and the universal literals
+  // of earlier levels, hold under that universal assignment only, and the
+  // search needs several times as many conflicts.  These passes resolve
+  // away more primary literals after the asserting literal is found:
+  //
+  //   1: those right of the leftmost blocked variable (what the analysis
+  //      without cones resolves);
+  //   2: those that depend on a secondary literal still in the resolvent,
+  //      blocked or not, repeated until there is none (a resolution can
+  //      bring in a secondary literal that an earlier literal on the
+  //      trail depends on).
+  //
+  // Decisions and root literals stay unless they are in the way of
+  // reducing a blocked literal, which the literals brought in here can be
+  // again; that case is handled as in the loop above.  Every resolved
+  // literal was assigned below the asserting level, and so were the
+  // literals of its reason, so the result is still asserting.
+  if (cones && opts.conemode && asserting != no_var) {
+    for (bool changed = true; changed;) {
+      changed = false;
+      Var leftmost = no_var;
+      for (Lit l : analyzed)
+        if (seen[var (l)] && !prefix.is_primary (kind, var (l)))
+          leftmost = std::min (leftmost, var (l));
+      for (size_t j = trail.size (); j-- > 0;) {
+        const Var p = var (trail[j]);
+        if (!seen[p] || p == asserting || !prefix.is_primary (kind, p))
+          continue;
+        // A literal brought in by these resolutions may again be in the
+        // way of reducing a blocked literal.
+        const bool needed = depends_on_blocked (p);
+        if (needed && vtab[p].reason == Ref::none) {
+          if (!opts.dl)
+            fatal ("internal error: decision %u in the way of reducing "
+                   "%u without dependency learning",
+                   p + 1, blocked + 1);
+          clear_analyzed ();
+          learn_dependency (p, blocked);
+          return;
+        }
+        if (!needed) {
+          if (!level (p) || vtab[p].reason == Ref::none)
+            continue;
+          bool wanted;
+          if (opts.conemode == 1)
+            wanted = p > blocked;
+          else {
+            const Dependencies &d = prefix.cones[p];
+            wanted = leftmost < d.bound;
+            for (size_t k = 0; !wanted && k < d.extra.size (); k++)
+              wanted = seen[d.extra[k]];
+          }
+          if (!wanted)
+            continue;
+        }
+        seen[p] = 0;
+        level_count[(size_t) level (p)]--;
+        add (vtab[p].reason, 1);
+        changed = opts.conemode == 2;
+      }
+    }
+  }
+
   derived.clear ();
   for (Lit l : analyzed)
     if (seen[var (l)])
