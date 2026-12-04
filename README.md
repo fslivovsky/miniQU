@@ -206,8 +206,9 @@ All derivation steps go through the same reduction (learning, root-level
 simplification, elimination, vivification), so the option combines with the
 others in mode 0, and proofs can be written (`--proof`, `--check`): the proof
 format defines reduction by these dependencies (`doc/proof-format.md`), and
-`tests/qlrup_check.py` checks it with the cones computed from the circuit. The
-verified checker in Lean does not support it yet. There is no certificate
+`tests/qlrup_check.py` and the verified checker in Lean
+([qu-check](https://github.com/fslivovsky/qu-check)) check it with the cones
+computed from the circuit. There is no certificate
 (`--cert`): literals of the outermost block can be reduced from constraints
 that still contain gate variables, so the assignment the search ends with is
 not necessarily a winning move. The older trace format (`--trace`) is not

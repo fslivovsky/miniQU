@@ -547,8 +547,8 @@ the QLRUP format defines reduction by these dependencies, the internal
   `--ccminmode=3`, 211 against 215 with jctc seven times slower; for cubes it
   was a loss almost everywhere. Variants tried: clauses only, and learning
   the result only if no secondary literal is left.
-- Soundness argument (doc/proof-format.md, "Derived constraints"; not yet
-  in the Lean checker): with a fixed winning strategy for the input variables
+- Soundness argument (doc/proof-format.md, "Derived constraints"; proved in
+  the Lean checker, qu-check `Reduce.lean`): with a fixed winning strategy for the input variables
   and every gate variable at the value of its gate, each derived constraint
   is true in every play; reduction keeps that because flipping the reduced
   variable changes no other literal. Clauses and cubes are separate calculi
