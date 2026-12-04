@@ -79,7 +79,7 @@ namespace miniqu {
           "stored literals") \
   OPTION (depreset, 5, 1, 1000000000, \
           "reset dependencies every n restarts, with restartmode=0") \
-  OPTION (depresetmax, 0, 0, 1000000000, \
+  OPTION (depresetmax, 100, 0, 1000000000, \
           "skip a due dependency reset while the dependencies learnt " \
           "since the last one exceed this percent of the learnt " \
           "constraints, 0=never skip") \

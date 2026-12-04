@@ -135,7 +135,7 @@ is small; it would matter after a successful elimination.
 (bs128, hadw) and hurts on the game encodings: on chess four of five
 conflicts after a reset are dependencies learnt again, and on connect about
 half of the forgotten dependencies return and resets double the conflict
-count. `--depresetmax` (implemented, off by default) skips a reset where
+count. `--depresetmax=100` (the default) skips a reset where
 relearning dominates; it fixes chess and does nothing for connect.
 
 *Idea.* A dependency that was forgotten and learnt again survives the next
@@ -155,5 +155,4 @@ most dependencies return was worse than the fixed interval. Per-pair
 lifetimes that double on relearning were worse than `--depreset=5` unless
 capped so low that they changed nothing.
 
-*Status.* Not in the repository. Needs a run on the full set after the
-result for `--depresetmax` is in.
+*Status.* Not in the repository. Needs a run on the full set.

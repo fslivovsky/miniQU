@@ -62,9 +62,10 @@ hyphens inside names are accepted as well, so the spellings of the previous solv
 option with its default and range.
 
 The defaults are the best configuration measured (`--dl --conedeps --ccminmode=3 --elim --vivify
---depreset=5`); proofs can be written for it. At 900 s on the 376 QCIR instances of the QBF Gallery
-set it solved 221.5 instances on average over four seeds, against 215.0 with `--depreset=20`. The
-plain solver is `--no-dl --no-conedeps --ccminmode=0 --no-elim --no-vivify`. The most important
+--depreset=5 --depresetmax=100`); proofs can be written for it. At 900 s on the 376 QCIR instances
+of the QBF Gallery set it solved 222.0 instances on average over four seeds (221.5 with
+`--depresetmax=0`, at 1.12 times the run time; 215.0 with `--depreset=20` as well). The plain
+solver is `--no-dl --no-conedeps --ccminmode=0 --no-elim --no-vivify`. The most important
 options:
 
 | Option | Default | Description |
@@ -78,7 +79,7 @@ options:
 | `--elim` | on | Bounded variable elimination before the search and in inprocessing rounds (QCIR input, modes 0 and 1): existential gate variables by clause resolution, universal ones by cube resolution; a variable is eliminated only if it is rightmost in every constraint of its kind and occurs in no constraint of the other kind. Sub-options `--elimclause`, `--elimcube`, `--elimpre`, `--eliminp`, `--elimint`, `--elimbound`, `--elimboundmax`, `--elimsubsume`, `--elimocclim`, `--elimclslim`, `--elimticks`. |
 | `--vivify` | on | Vivification of learnt clauses and cubes in inprocessing rounds (modes 0 and 1). Sub-options `--vivifyclause`, `--vivifycube`, `--vivifyint`, `--vivifyticks`, `--vivifyonce`, `--vivifytier`. |
 | `--rootsimp`, `--tiers`, `--glueupdate`, `--reusetrail` | on | Root-level simplification, tiers of learnt constraints by glue (`--tier1glue=2`, `--tier2glue=6`, reductions every `--reduceint=300` conflicts, growing), glue update in analysis, trail reuse at restarts. |
-| `--depreset=<n>`, `--depresetmax=<p>` | 5, 0 | With `--dl`: forget the learnt dependencies every n-th restart. With `--depresetmax=<p>` (experimental, off) a due reset is skipped while the dependencies learnt since the last one exceed p percent of the learnt constraints, which is where learning them again dominates the search (the chess instances). |
+| `--depreset=<n>`, `--depresetmax=<p>` | 5, 100 | With `--dl`: forget the learnt dependencies every n-th restart. A due reset is skipped while the dependencies learnt since the last one exceed p percent of the learnt constraints, which is where learning them again dominates the search (the chess instances, about 2.5 times faster with it); `--depresetmax=0` never skips. |
 | `--restartmode=<0,1>` | 0 | Luby (or geometric) restarts (0), or restarts by glue averages per kind (1). |
 | `--cert` | off | Print the assignment of the decision variables of the outermost block (`V` line). Not reliable with `--mode=1` (`doc/rewrite/REPORT.md`, section 6). |
 | `--proof=<file>` | | Write a proof in the QLRUP format (QCIR input, modes 0 and 1); see `doc/proof-format.md`. |

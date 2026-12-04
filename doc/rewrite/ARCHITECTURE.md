@@ -1167,7 +1167,7 @@ added. From M1:
 | `restartint` | 2 | 1..1e9 | 1 | mode 1: minimum conflicts between two restarts |
 | `restartmargin` | 10 | 0..100 | 0 | mode 1: restart when `fast > (1 + margin/100) * slow` for the kind learnt last |
 | `emagluefast`, `emaglueslow` | 33, 100000 | 1..1e9 | 1, 2 | mode 1: window lengths of the two glue averages (`alpha = 1/window`, `Ema` of `ema.hpp`) |
-| `depresetmax` | 0 | 0..1e9 | 1 | skip a due reset while `dependencies since the last reset * 100 > learnt constraints since then * depresetmax` (0: never skip); both schedules |
+| `depresetmax` | 100 | 0..1e9 | 1 | skip a due reset while `dependencies since the last reset * 100 > learnt constraints since then * depresetmax` (0: never skip); both schedules |
 | `depresetint` | 5000 | 1..1e9 | 1 | mode 1: reset dependencies when `conflicts >= lim.depreset`, then `lim.depreset = conflicts + depresetint` (same "learnt since the last reset" guard as mode 0) |
 | `reusetrail` | 1 | 0..1 | - | M2-T6: restart to `reuse_level ()` instead of 0 (`restart.cpp`); counter `reused` |
 | `rootsimp` | 1 | 0..1 | - | M2-T4: root-level simplification (`simplify.cpp`) when root literals are new; modes 0 and 1 only (off in mode 2 whatever the option says) |

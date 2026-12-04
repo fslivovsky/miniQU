@@ -32,6 +32,7 @@ inline void plain (miniqu::Internal &internal) {
   internal.opts.elim = 0;
   internal.opts.vivify = 0;
   internal.opts.depreset = 20;
+  internal.opts.depresetmax = 0;
 }
 
 // One character per variable, in prefix order: 'e' / 'a' an existential /
