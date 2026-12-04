@@ -138,4 +138,5 @@ conedeps-check | --conedeps -dl --check -ccminmode=3 --vivify --vivifyint=20 --e
 # --vivify --depreset=5), and the same with inprocessing after every conflict.
 @base |
 shipped      |                                  | yes | conflicts restarts learned.clause learned.cube dependencies minimized eliminated.clause eliminated.cube | normal
+shipped-depmax | --depresetmax=100           | yes | conflicts restarts dependencies depresets | normal
 shipped-inp  | --vivifyint=1 --elimint=1 --rootsimpdelay=0 | yes | conflicts vivifyrounds eliminprounds | normal

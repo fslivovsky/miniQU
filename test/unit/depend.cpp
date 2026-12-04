@@ -111,6 +111,32 @@ static void test_reset_schedule () {
   CHECK (!internal.resetting_dependencies ());
 }
 
+// 'depresetmax': a due reset is skipped while the dependencies learnt
+// since the last reset exceed that percentage of the learnt constraints.
+static void test_reset_skipped () {
+  Internal internal;
+  with_dl (internal, "e");
+  internal.opts.depreset = 1;
+  internal.opts.depresetmax = 100;
+  internal.stats.learned[0] = 2;
+  internal.stats.dependencies = 3;
+  CHECK (!internal.resetting_dependencies ());
+  internal.stats.learned[1] = 1;
+  CHECK (internal.resetting_dependencies ());
+  internal.opts.depresetmax = 50;
+  CHECK (!internal.resetting_dependencies ());
+  internal.opts.depresetmax = 0;
+  CHECK (internal.resetting_dependencies ());
+  // Both counts start again at a reset.
+  internal.opts.depresetmax = 100;
+  internal.reset_dependencies ();
+  internal.stats.learned[0] = 4; // two more constraints
+  internal.stats.dependencies = 5;
+  CHECK (internal.resetting_dependencies ());
+  internal.stats.dependencies = 6;
+  CHECK (!internal.resetting_dependencies ());
+}
+
 // 'forall 1 exists 2: (1 | 2) & (-1 | -2)' is true, with the inner 2
 // decided first (highest score) under '--dl'.
 static void declare_xor (Internal &internal, int mode, bool dl) {
@@ -183,6 +209,7 @@ int main () {
   test_watches ();
   test_heap_contents ();
   test_reset_schedule ();
+  test_reset_skipped ();
   test_learn_dependency ();
   test_verdicts ();
   return test_result ();

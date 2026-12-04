@@ -25,7 +25,8 @@
 // backtrack that unassigns it leaves that dependency assigned
 // ('backtrack.cpp').  Every 'depreset'-th restart all dependencies are
 // forgotten (porting note 9), provided a constraint was learnt since the
-// last reset (see 'resetting_dependencies').
+// last reset and, with 'depresetmax', the reset is not too expensive (see
+// 'resetting_dependencies').
 //
 // Dependencies are heuristic: the analyses are sound for any decision
 // order, so nothing here needs a proof step.
@@ -115,14 +116,30 @@ bool Internal::waits_for_dependency (Var v) const {
 bool Internal::resetting_dependencies () const {
   if (!opts.dl || stats.learned[0] + stats.learned[1] <= depend.learned)
     return false;
-  return opts.restartmode ? stats.conflicts >= lim.depreset
-                          : (stats.restarts + 1) % opts.depreset == 0;
+  if (opts.restartmode ? stats.conflicts < lim.depreset
+                       : (stats.restarts + 1) % opts.depreset != 0)
+    return false;
+  // A reset is expensive where the search needs most of the dependencies
+  // back before it learns anything (four of five conflicts are
+  // dependencies learnt again on the chess instances), and cheap where few
+  // are learnt per constraint.  With 'depresetmax' a due reset is skipped
+  // while more dependencies than that percentage of the constraints were
+  // learnt since the last one; it is due again at the next schedule point.
+  if (opts.depresetmax) {
+    const int64_t dependencies = stats.dependencies - depend.recorded;
+    const int64_t learned =
+        stats.learned[0] + stats.learned[1] - depend.learned;
+    if (dependencies * 100 > learned * opts.depresetmax)
+      return false;
+  }
+  return true;
 }
 
 void Internal::reset_dependencies () {
   stats.depresets++;
   lim.depreset = stats.conflicts + opts.depresetint;
   depend.learned = stats.learned[0] + stats.learned[1];
+  depend.recorded = stats.dependencies;
   LOG ("resetting dependencies");
   for (std::vector<Var> &on : depend.on)
     on.clear ();

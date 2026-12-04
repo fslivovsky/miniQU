@@ -79,6 +79,10 @@ namespace miniqu {
           "stored literals") \
   OPTION (depreset, 5, 1, 1000000000, \
           "reset dependencies every n restarts, with restartmode=0") \
+  OPTION (depresetmax, 0, 0, 1000000000, \
+          "skip a due dependency reset while the dependencies learnt " \
+          "since the last one exceed this percent of the learnt " \
+          "constraints, 0=never skip") \
   OPTION (restartmode, 0, 0, 1, \
           "0=Luby/geometric schedule, 1=glue averages per kind") \
   OPTION (restartint, 2, 1, 1000000000, \
