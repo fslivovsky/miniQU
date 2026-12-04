@@ -9,7 +9,8 @@ watch lists are kept in memory in the order of their accesses, as in MiniSat. Th
 the sources is described in `doc/rewrite/ARCHITECTURE.md`; where the previous implementation lives
 is said at the end of "Building".
 
-State of the rewrite: `doc/rewrite/REPORT.md` (what was built and how it was verified) and
+Candidate optimizations that are not implemented (memory footprint, dependency learning) are
+collected in `doc/rewrite/OPTIMIZATIONS.md`. State of the rewrite: `doc/rewrite/REPORT.md` (what was built and how it was verified) and
 `doc/rewrite/HANDOFF.md` (set-up on a fresh machine, postponed tests, benchmark plan, open
 decisions). Bounded variable elimination (`--elim`) and vivification (`--vivify`) are initial
 versions, off by default and not benchmarked.

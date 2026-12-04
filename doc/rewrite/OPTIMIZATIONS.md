@@ -1,0 +1,159 @@
+# Possible optimizations
+
+Candidates that have been identified but not implemented, with what is known
+about each. Nothing here is scheduled. An entry should say where the idea
+comes from, what it is expected to gain, what it touches, and what has been
+measured; move it to `ARCHITECTURE.md` when it is implemented, or record here
+why it was dropped.
+
+## 1. Memory
+
+Measured on `2.1.qcir` (QBF Gallery, hyperprop): 495 MB input, 17.6 million
+gates, 35.1 million variables after encoding (two per gate), 52 million
+original constraints with 121 million literals. The arena holds 211 million
+words, under 1 GB, but the solver needs about 10 GB resident before the first
+decision, and 12.5 GB with `--conedeps`. So more than nine tenths of the
+footprint is not the constraints: it is per-variable bookkeeping and the
+watch lists. Formulas of this size are rare in the benchmark set (`2.1`,
+`2.2`, `5.2-3` are the ones above 8 GB), so these matter for robustness more
+than for the solved count.
+
+The comparison is with CaDiCaL and Kissat, from memory of their sources.
+
+### 1.1 Watch lists in one shared array
+
+*Now.* `Watches` is a vector of `WatchList`, one per literal and kind; each
+list is a 16-byte header and its own `realloc` block (`watch.hpp`). Gate
+constraints are binary or ternary, so nearly every one of the tens of millions
+of lists holds a handful of 8-byte watches, and the allocator's minimum block
+and bookkeeping cost more than the watches do.
+
+*Idea.* Kissat keeps all watch lists in one array and gives each list an
+offset and a size; a list that grows moves to the end, and the array is
+defragmented from time to time. No allocation per list.
+
+*Expected.* Probably a few GB on `2.1`; not measured. Fewer allocator calls
+while the formula is loaded.
+
+*Touches.* `watch.hpp`, `propagate.cpp` (the loop holds pointers into a list
+while it pushes to other lists, which may now move the storage), `collect.cpp`.
+Propagation speed must be re-measured: the list header is read once per
+propagated literal (ARCHITECTURE 6.1).
+
+### 1.2 No watches during an elimination round
+
+*Now.* A round builds the occurrence lists next to the watch lists
+(`elim.cpp`: "the watches stay (no occurrence mode)"), and resolvents are
+attached at once. Both structures are alive together.
+
+*Idea.* As CaDiCaL does: free the watch lists at the start of a round, add
+resolvents to the occurrence lists only, and attach everything at the end
+with the root-level watch order that resolvents already use
+(`order_root_watches`).
+
+*Expected.* Room for the occurrence lists on large formulas (about 5 GB on
+`2.1`, see 1.3). A moderate change.
+
+*Touches.* `elim.cpp`, and whatever a round calls that propagates:
+`add_root_units` runs after the round and needs the watches back first.
+
+### 1.3 Compact occurrence lists
+
+*Now.* `eliminator.occs` is a `std::vector<std::vector<Ref>>` with four
+entries per variable (literal and kind): 24 bytes of header each, 3.4 GB on
+`2.1` before a single reference is stored, plus one allocation per non-empty
+list. Since `93f40a1` a round whose connection cost alone exceeds
+`--elimticks` ends before allocating, so such formulas get no elimination.
+
+*Idea.* Count, prefix-sum and fill one flat array of references (offset and
+size per list), with the few lists that grow through resolvents kept
+separately. Lists of the other kind are only tested for emptiness
+(`try_eliminate`), so a count per literal would do for them.
+
+*Expected.* About 1 GB of offsets and sizes plus 4 bytes per occurrence in
+place of roughly 5 GB.
+
+*Touches.* `elim.hpp`, `elim.cpp` (`connect_occs`, `flush_occs`, the
+subsumption lookup, `add_resolvents`).
+
+### 1.4 Elimination budget that scales
+
+*Now.* `--elimticks` is a fixed 100 million literal visits per round; only
+the interval between rounds grows. Connecting the lists visits every
+literal, so a formula with more literals than that is never eliminated on.
+
+*Idea.* CaDiCaL bounds the effort by a fraction of the propagations done so
+far, between a minimum and a maximum. Alternatively do not charge the
+connection against the budget, or scale the budget with the formula.
+
+*Expected.* Elimination on large formulas at all. Needs 1.2 or 1.3 first,
+or it brings the memory problem back.
+
+### 1.5 Per-variable arrays
+
+*Now.* Every variable has, besides the flat arrays (`vals`, `vtab`, `scores`,
+`phases`, `seen`, heap position): two `std::vector<Var>` for dependency
+learning (`depend.on`, `depend.watching`, 48 bytes, almost all empty), a
+`Dependencies` record for the cones (`Var` plus a vector, 32 bytes) and the
+`VarInfo` of the prefix. Gate variables are never decided, so they need
+neither a score, nor a phase, nor dependency lists. `--conedeps` costs
+2.4 GB on `2.1`.
+
+*Idea.* Dependency lists and scores for decision variables only (index by a
+dense decision number); cone lists in one flat array with an offset per
+variable; `Circuit::cones` freed, or computed gate by gate, during encoding.
+
+*Expected.* Roughly 100 bytes per gate variable, 3 GB on `2.1`; not measured.
+
+*Touches.* `depend.cpp`, `decide.cpp`, `heap.hpp`, `prefix.hpp`, `encode.cpp`.
+
+### 1.6 Binary constraints only in the watch lists
+
+*Idea.* Kissat allocates no clause for a binary clause: the watch is the
+clause. Most gate constraints of an AND gate are binary.
+
+*Expected.* The largest saving in the arena and in propagation time, but the
+arena is the small part here (see above).
+
+*Touches.* Propagation, analysis (reasons without a reference), reduction,
+proof logging and the checker, for both kinds. Only after 1.1 and 1.2 have
+been measured.
+
+### 1.7 Variable compaction
+
+*Idea.* CaDiCaL renumbers the active variables and shrinks the per-variable
+arrays once enough of them are eliminated or fixed. On `2.1` root
+simplification fixes 1.4 million of 35 million variables, so the gain there
+is small; it would matter after a successful elimination.
+
+## 2. Dependency learning
+
+### 2.1 Keep dependencies that come back after a reset
+
+*Background.* Forgetting all dependencies every fifth restart
+(`--depreset=5`, the default) helps where the decision order gets locked
+(bs128, hadw) and hurts on the game encodings: on chess four of five
+conflicts after a reset are dependencies learnt again, and on connect about
+half of the forgotten dependencies return and resets double the conflict
+count. `--depresetmax` (implemented, off by default) skips a reset where
+relearning dominates; it fixes chess and does nothing for connect.
+
+*Idea.* A dependency that was forgotten and learnt again survives the next
+reset, but only when at least 40% of the forgotten dependencies came back.
+
+*Measured* (prototype, 22 instances, 5 seeds, 60 s): 103 of 110 runs solved
+with geometric mean 7.0 s, against 105 and 9.6 s for `--depresetmax=100`
+alone and 101 and 10.3 s for the default. Chess 2 to 3 times faster,
+connect-4x4 from about 30 s to about 11 s; SR-unsat-04-01-08-1 slower (40 s
+against 20 to 30 s), bs128y solved on 2 of 5 seeds against 4. The instances
+were chosen for being quick and the thresholds were tuned on them.
+
+*Dropped variants.* Keeping without the 40% condition makes klieber 2 to 4
+times slower and loses CM-sat-04-01-07-3; keeping for good times out on
+hadw4-7, jctc10, JP and SR (77 of 110). Doubling the reset interval when
+most dependencies return was worse than the fixed interval. Per-pair
+lifetimes that double on relearning were worse than `--depreset=5` unless
+capped so low that they changed nothing.
+
+*Status.* Not in the repository. Needs a run on the full set after the
+result for `--depresetmax` is in.
