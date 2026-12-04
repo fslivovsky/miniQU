@@ -31,15 +31,18 @@ namespace miniqu {
 // throughout.  Returns the conflict or 'Ref::none'.
 template <Kind K, Lone R> Ref Internal::propagate_watches (Lit p) {
   const Lit lost = watch_key (K, p);
-  WatchList &list = watches.lookup (K, p, arena);
+  // The list of 'p' is walked by offsets into the pool, which a push to
+  // another list may move ('watch.hpp'); 'pool' is reloaded after one.
+  WatchSlice &list = watches.lookup (K, p, arena);
   stats.ticks++;
   Ref conflict = Ref::none;
-  auto i = list.begin (), j = i;
-  const auto end = list.end ();
+  Watch *pool = watches.pool ();
+  size_t i = list.offset, j = i;
+  const size_t end = i + list.size;
   while (i != end) {
-    const Watch w = *i++;
+    const Watch w = pool[i++];
     if (kval (K, w.blocker) > 0) {
-      *j++ = w;
+      pool[j++] = w;
       continue;
     }
     stats.ticks++;
@@ -50,7 +53,7 @@ template <Kind K, Lone R> Ref Internal::propagate_watches (Lit p) {
     const Lit first = c[0];
     const Watch kept{w.ref, first};
     if (first != w.blocker && kval (K, first) > 0) {
-      *j++ = kept;
+      pool[j++] = kept;
       continue;
     }
     const uint32_t size = c.size ();
@@ -60,10 +63,11 @@ template <Kind K, Lone R> Ref Internal::propagate_watches (Lit p) {
     if (k < size) {
       c[1] = c[k];
       c[k] = lost;
-      watches (K, watch_key (K, c[1])).push (kept);
+      watches.push (K, watch_key (K, c[1]), kept);
+      pool = watches.pool ();
       continue;
     }
-    *j++ = kept;
+    pool[j++] = kept;
     if (kval (K, first) < 0)
       conflict = w.ref;
     else if (R == Lone::Propagate || prefix.is_primary (K, var (first)))
@@ -74,11 +78,12 @@ template <Kind K, Lone R> Ref Internal::propagate_watches (Lit p) {
     }
     if (conflict != Ref::none) {
       LOG (conflict, "conflict");
-      j = std::copy (i, end, j);
+      j = static_cast<size_t> (std::copy (pool + i, pool + end, pool + j) -
+                               pool);
       break;
     }
   }
-  list.truncate (j);
+  watches.truncate (K, p, j - list.offset);
   return conflict;
 }
 

@@ -56,15 +56,17 @@ namespace miniqu {
 
 template <Kind K> Ref Internal::propagate_ldq_watches (Lit p) {
   const Lit lost = watch_key (K, p);
-  WatchList &list = watches.lookup (K, p, arena);
+  // By offsets into the pool, reloaded after a push ('propagate.hpp').
+  WatchSlice &list = watches.lookup (K, p, arena);
   stats.ticks++;
   Ref conflict = Ref::none;
-  auto i = list.begin (), j = i;
-  const auto end = list.end ();
+  Watch *pool = watches.pool ();
+  size_t i = list.offset, j = i;
+  const size_t end = i + list.size;
   while (i != end) {
-    const Watch w = *i++;
+    const Watch w = pool[i++];
     if (kval (K, w.blocker) > 0) {
-      *j++ = w;
+      pool[j++] = w;
       continue;
     }
     stats.ticks++;
@@ -79,7 +81,7 @@ template <Kind K> Ref Internal::propagate_ldq_watches (Lit p) {
     Lit first = c[0];
     const Watch kept{w.ref, first};
     if (first != w.blocker && kval (K, first) > 0) {
-      *j++ = kept;
+      pool[j++] = kept;
       continue;
     }
     const uint32_t size = c.size ();
@@ -87,7 +89,7 @@ template <Kind K> Ref Internal::propagate_ldq_watches (Lit p) {
     for (uint32_t k = 2; !disabled && k < size; k++)
       disabled = kval (K, c[k]) > 0;
     if (disabled) {
-      *j++ = kept;
+      pool[j++] = kept;
       continue;
     }
 
@@ -105,8 +107,10 @@ template <Kind K> Ref Internal::propagate_ldq_watches (Lit p) {
         c[k] = lost;
         // If the old position 0 comes back as position 1, its entry is
         // valid again and is not duplicated.
-        if (l != first)
-          watches (K, watch_key (K, l)).push (kept);
+        if (l != first) {
+          watches.push (K, watch_key (K, l), kept);
+          pool = watches.pool ();
+        }
         return true;
       }
       return false;
@@ -123,23 +127,25 @@ template <Kind K> Ref Internal::propagate_ldq_watches (Lit p) {
       if (k < size) {
         c[0] = c[k];
         c[k] = first;
-        watches (K, watch_key (K, c[0])).push (kept);
+        watches.push (K, watch_key (K, c[0]), kept);
+        pool = watches.pool ();
         if (replace_second ())
           continue;
         first = c[0];
       }
     }
 
-    *j++ = kept;
+    pool[j++] = kept;
     if (kval (K, first) < 0 || !prefix.is_primary (K, var (first))) {
       conflict = w.ref;
       LOG (conflict, "conflict");
-      j = std::copy (i, end, j);
+      j = static_cast<size_t> (std::copy (pool + i, pool + end, pool + j) -
+                               pool);
       break;
     }
     assign (forced (K, first), w.ref);
   }
-  list.truncate (j);
+  watches.truncate (K, p, j - list.offset);
   return conflict;
 }
 

@@ -84,6 +84,8 @@ void Internal::search () {
   PROFILE_SCOPE (search);
   init_restart ();
   size_watches ();
+  // Loading the formula moved the lists that outgrew their first slots.
+  watches.compact ();
   init_reduce ();
   init_elim ();
   init_vivify ();

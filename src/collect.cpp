@@ -70,6 +70,8 @@ void Internal::garbage_collect () {
     watches.clean_every_list (arena);
   else
     watches.clean_all (arena);
+  // Lists that grew since the last collection left their old slots free.
+  watches.compact (25);
 
   // Everything the arena holds that is not wasted, plus room to avoid a
   // reallocation of the new arena during the copy.
