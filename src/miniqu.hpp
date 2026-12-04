@@ -53,10 +53,11 @@ public:
   // of the other quantifier in it depends on its variable.  The caller is
   // responsible for soundness: the value of 'var' must be a function of
   // the variables it is said to depend on, and of the variables those
-  // depend on.  After the last 'add_var', before the first 'add_original'
-  // and before a tracer is connected; mode 0 without '--legacyanalyze'
-  // only, and no tracer or internal checker can follow.  There is no
-  // certificate then either ('val', 'certificate'): reduction removes
+  // depend on.  After the last 'add_var' and before the first
+  // 'add_original'; mode 0 without '--legacyanalyze' only.  Tracers see
+  // steps that reduce with these dependencies (doc/proof-format.md,
+  // "Dependencies of gate variables").  There is no certificate
+  // ('val', 'certificate'): reduction removes
   // literals of the certificate block from constraints that still have
   // gate variables, so the values the search ends with need not be a
   // winning move.

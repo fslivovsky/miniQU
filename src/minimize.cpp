@@ -212,6 +212,8 @@ private:
     case 2:
       return (s.seen[v] & removable) || free_root (v);
     default:
+      if (s.prefix.has_cones ())
+        return s.seen[v] & removable; // 'resolvable' in 'bounded_cones'
       return (s.seen[v] & cached) && m.bound[v];
     }
   }

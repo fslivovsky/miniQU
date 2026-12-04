@@ -127,3 +127,4 @@ conedeps-ccmin3 | --conedeps -dl -ccminmode=3   | no  | conflicts learned.clause
 conedeps-ccmin3-nodl | --conedeps -ccminmode=3 | no  | conflicts learned.clause learned.cube minimized | normal
 conedeps-noearly | --conedeps -no-earlytseitin  | no  | conflicts learned.clause learned.cube | normal
 conedeps-inp | --conedeps -dl --vivify --vivifyint=1 --elim --elimint=1 --rootsimpdelay=0 | no | vivifyrounds eliminprounds | normal
+conedeps-check | --conedeps -dl --check -ccminmode=3 --vivify --vivifyint=20 --elim | no | conflicts checked learned.clause learned.cube | normal

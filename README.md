@@ -67,7 +67,7 @@ option with its default and range. The most important ones:
 | `--ccminmode=<0..3>` | 0 | Minimization of learnt clauses and terms: none (0), local (1) and recursive (2) minimization, or recursive minimization that takes reduction into account (3). Proofs and traces cover minimization (chain extension, `doc/proof-format.md`). |
 | `--earlytseitin` / `--no-earlytseitin` | on | QCIR only: quantify the variables that represent gates right after the innermost variable the gate depends on (see below). |
 | `--legacyanalyze` | off | Use the analysis of the previous solver (`analyze_qu`) in mode 0. |
-| `--conedeps` | off | QCIR only, experimental: a gate variable depends only on the variables its gate depends on, so more literals can be reduced (see "Dependencies by cones" below). Mode 0 without `--legacyanalyze`; not available with `--proof`, `--trace`, `--check` or `--cert`. `--conelimit=<n>` (64) bounds the set of variables stored per gate. |
+| `--conedeps` | off | QCIR only, experimental: a gate variable depends only on the variables its gate depends on, so more literals can be reduced (see "Dependencies by cones" below). Mode 0 without `--legacyanalyze`; not available with `--trace` or `--cert`. `--conelimit=<n>` (64) bounds the set of variables stored per gate. |
 | `--elim` | off | Bounded variable elimination before the search and in inprocessing rounds (QCIR input, modes 0 and 1): existential gate variables by clause resolution, universal ones by cube resolution; a variable is eliminated only if it is rightmost in every constraint of its kind and occurs in no constraint of the other kind. Sub-options `--elimclause`, `--elimcube`, `--elimpre`, `--eliminp`, `--elimint`, `--elimbound`, `--elimboundmax`, `--elimsubsume`, `--elimocclim`, `--elimclslim`, `--elimticks`. |
 | `--vivify` | off | Vivification of learnt clauses and cubes in inprocessing rounds (modes 0 and 1). Sub-options `--vivifyclause`, `--vivifycube`, `--vivifyint`, `--vivifyticks`, `--vivifyonce`, `--vivifytier`. |
 | `--rootsimp`, `--tiers`, `--glueupdate`, `--reusetrail` | on | Root-level simplification, tiers of learnt constraints by glue (`--tier1glue=2`, `--tier2glue=6`, reductions every `--reduceint=300` conflicts, growing), glue update in analysis, trail reuse at restarts. |
@@ -204,12 +204,14 @@ quantifier depends on.
 
 All derivation steps go through the same reduction (learning, root-level
 simplification, elimination, vivification), so the option combines with the
-others in mode 0. The proof format assumes a linear prefix, so no proof or
-trace can be written and the internal checker is off. There is no certificate
-either: literals of the outermost block can be reduced from constraints that
-still contain gate variables, so the assignment the search ends with is not
-necessarily a winning move. Correctness is tested by fuzzing only
-(`tests/matrix.txt`, rows `conedeps*`).
+others in mode 0, and proofs can be written (`--proof`, `--check`): the proof
+format defines reduction by these dependencies (`doc/proof-format.md`), and
+`tests/qlrup_check.py` checks it with the cones computed from the circuit. The
+verified checker in Lean does not support it yet. There is no certificate
+(`--cert`): literals of the outermost block can be reduced from constraints
+that still contain gate variables, so the assignment the search ends with is
+not necessarily a winning move. The older trace format (`--trace`) is not
+available either.
 
 ## Testing
 

@@ -12,8 +12,8 @@
 // With dependencies by cones ('set_dependencies', '--conedeps',
 // ARCHITECTURE 4.6a) a primary variable need not depend on every
 // secondary variable left of it, and 'qreduce' removes the secondary
-// literals that no primary variable of the constraint depends on.  That is
-// not one QLRUP step, so no tracer is connected then.
+// literals that no primary variable of the constraint depends on, which is
+// the reduction of a QLRUP step as well (doc/proof-format.md).
 //
 // 'qreduce' (for learnt constraints) keeps the order of the literals, as
 // the old 'finishLearnt': the order decides which literal of the backjump

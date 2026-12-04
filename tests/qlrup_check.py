@@ -42,6 +42,10 @@ class Formula:
         self.qtype = {}          # quantified var -> 'e' / 'a'
         self.block = {}          # quantified var -> block index
         self.depth = {}          # gate var -> depth (-1 if none)
+        self.cone = {}           # gate var -> bit mask of the variables it depends on
+        self.max_block = {}      # gate var -> {'e': b, 'a': b}: innermost block
+                                 #   of an existential / universal variable
+                                 #   in the cone (-1 if none)
         self.gates = {}          # gate var -> (kind 'and'/'or', [signed lits])
         self.num_gates = 0
         self.output = None       # signed literal
@@ -130,10 +134,22 @@ class Formula:
             self.names[name] = g
         self.gates[g] = (kind, lits)
         d = -1
+        cone = 0
+        innermost = {'e': -1, 'a': -1}
         for l in lits:
             v = abs(l)
             d = max(d, self.block[v] if v <= self.n else self.depth[v])
+            if v <= self.n:
+                cone |= 1 << v
+                q = self.qtype[v]
+                innermost[q] = max(innermost[q], self.block[v])
+            else:
+                cone |= self.cone[v]
+                for q in 'ea':
+                    innermost[q] = max(innermost[q], self.max_block[v][q])
         self.depth[g] = d
+        self.cone[g] = cone
+        self.max_block[g] = innermost
         return g
 
     # -- prefix --------------------------------------------------------
@@ -145,6 +161,17 @@ class Formula:
 
     def before(self, a, b):
         return self.rank(a) < self.rank(b)
+
+    def depends(self, b, v):
+        """Whether variable or gate b depends on the quantified variable v of
+        the other quantifier (doc/proof-format.md, "Reduction")."""
+        if b <= self.n:
+            return self.block[v] < self.block[b]
+        if self.cone[b] >> v & 1:
+            return True
+        # v is left of a variable of the other quantifier in the cone
+        other = 'a' if self.qtype[v] == 'e' else 'e'
+        return self.block[v] < self.max_block[b][other]
 
     def orig_universal(self, v):
         return v <= self.n and self.qtype[v] == 'a'
@@ -363,7 +390,7 @@ class Checker:
         out = set(R)
         for u in R:
             v = abs(u)
-            if removable(v) and -u not in R and all(f.before(b, v) for b in bvars):
+            if removable(v) and -u not in R and not any(f.depends(b, v) for b in bvars):
                 out.discard(u)
         return out
 

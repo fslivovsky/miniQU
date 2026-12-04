@@ -35,15 +35,31 @@ space of identifiers, and an identifier cannot be given to a new constraint
 while it is in use. Constraints are sets of literals and must not contain a
 literal together with its negation.
 
-Clauses are interpreted with respect to the prefix of the QCIR file extended by
-an existential variable for every gate, and terms with respect to the prefix
-extended by a universal variable for every gate. In both cases, the variable of
-a gate is placed after the variables and gates the gate (transitively) depends
-on, and before every variable quantified later than those: if the innermost
-quantifier block containing a variable the gate depends on is block `d`, the
-gate variable is placed between blocks `d` and `d+1` (gates that do not depend
-on any variable are placed before the first block). The relative order of gate
-variables placed between the same two blocks does not matter.
+In a clause the number of a gate stands for an existential variable that has
+the value of the gate, and in a term for a universal one. The value of a gate
+is a function of the quantified variables in its *cone*, the variables it
+(transitively) depends on. That decides which variables a gate variable
+depends on in a clause:
+
+- an existential variable `y` of the QCIR file depends on every universal
+  variable quantified before it;
+- the variable of a gate `g` depends on every universal variable in the cone of
+  `g`, and on every universal variable quantified before some existential
+  variable in the cone of `g` (what the existential variables in the cone
+  depend on).
+
+For terms the same holds with the roles of existential and universal variables
+exchanged: the variable of a gate depends on every existential variable in the
+cone, and on every existential variable quantified before some universal
+variable in the cone.
+
+(A checker can compute this per gate from the innermost existential and the
+innermost universal variable of the cone and the set of variables in the
+cone. Placing the variable of each gate in the prefix right after the
+innermost variable of its cone, and letting every variable depend on all
+variables before it, gives more dependencies, never fewer; proofs that reduce
+according to such a prefix, as earlier versions of this format required, are
+therefore still valid.)
 
 ### Original constraints
 
@@ -84,8 +100,19 @@ as follows (QU-resolution with universal reduction):
    in `C`.
 
 Reduction removes each universal literal `u` from `R` such that `-u` is not in
-`R` and every existential variable in `R` comes before the variable of `u` in
-the extended prefix. Note that the pivot of a resolution step can be universal.
+`R` and no existential variable in `R`, of the QCIR file or of a gate, depends
+on the variable of `u` (see above). Note that the pivot of a resolution step
+can be universal.
+
+Why this is sound: fix a winning strategy for the existential variables of the
+QCIR file, and give every gate variable the value of its gate. Every original
+clause is then true in every play, and so is every resolvent of clauses that
+are. If `R` is true in every play and `u` can be reduced, take any play and
+change the value of the variable of `u` so that `u` is false: no other literal
+of `R` changes its value (the existential variables in `R` and in the cones of
+its gates are quantified before that variable, so the strategy answers as
+before, and the variable is in none of those cones), so `R` without `u` is
+true in the changed play and hence in the original one.
 
 A step is also valid if this check succeeds when reduction is additionally
 applied to `id_1` and to every resolvent in step 2. (This can make a

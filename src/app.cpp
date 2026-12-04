@@ -152,9 +152,8 @@ void App::connect_tracers (Solver &solver) const {
   if (opts.conedeps && qcir_input ()) {
     if (opts.mode != 0 || opts.legacyanalyze)
       fatal ("--conedeps needs mode 0 without --legacyanalyze.");
-    if (proof_path || trace_path || opts.check || opts.cert)
-      fatal ("--conedeps is not available with --proof, --trace, "
-             "--check or --cert.");
+    if (trace_path || opts.cert)
+      fatal ("--conedeps is not available with --trace or --cert.");
   }
   if (trace_path) {
     if (opts.mode == 2)

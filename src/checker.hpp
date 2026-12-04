@@ -2,6 +2,7 @@
 #define MINIQU_CHECKER_HPP_INCLUDED
 
 #include "lit.hpp"
+#include "prefix.hpp"
 #include "tracer.hpp"
 
 #include <array>
@@ -32,6 +33,8 @@ class Checker : public Tracer {
   };
 
   int64_t &checked;
+  const Prefix &prefix;                     // for dependencies by cones
+  std::vector<uint8_t> cone_marks;          // per internal variable
   std::array<std::vector<Place>, 2> places; // per kind, per proof number
   std::unordered_map<uint64_t, Entry> live;
 
@@ -61,6 +64,7 @@ class Checker : public Tracer {
   void add_to_resolvent (int lit);
   void clear_resolvent ();
   void reduce ();
+  void reduce_cones ();
   bool replay (bool reduce_every_step, std::string &failure);
   void insert ();
   void add_premise_free (const char *name, uint64_t id, Kind,

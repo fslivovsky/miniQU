@@ -12,6 +12,9 @@
 // existential in a cube) when every primary variable of R comes before it
 // in the extended prefix (all secondary literals if R has no primary one).
 //
+// With '--conedeps' reduction follows the dependencies of the solver
+// instead of positions ('reduce_cones').
+//
 // The extended prefix is taken from the solver: the internal variable
 // order is a linearisation of it (INV-ORDER, ARCHITECTURE 4.4), so the
 // position of a proof number is the index of its internal variable.  For
@@ -36,8 +39,8 @@
 
 namespace miniqu {
 
-Checker::Checker (Internal &internal) : checked (internal.stats.checked) {
-  const Prefix &prefix = internal.prefix;
+Checker::Checker (Internal &internal)
+    : checked (internal.stats.checked), prefix (internal.prefix) {
   int largest = 0;
   for (const VarInfo &info : prefix.vars)
     largest = std::max (largest, info.proof);
@@ -129,7 +132,54 @@ void Checker::clear_resolvent () {
   resolvent.clear ();
 }
 
+// With dependencies by cones ('Prefix::cones', ARCHITECTURE 4.6a): a
+// secondary literal is removed when no primary variable of R depends on
+// its variable.  The dependencies are the solver's own, which can be
+// coarser than the cones of the circuit ('--conelimit'); the checkers
+// outside the solver compute the cones from the circuit.
+void Checker::reduce_cones () {
+  const Quant primary_quant = primary (step_kind);
+  if (cone_marks.size () < prefix.size ())
+    cone_marks.assign (prefix.size (), 0);
+  bool any_primary = false;
+  Var bound = 0;
+  for (int lit : resolvent) {
+    const Place &p = place (step_kind, lit);
+    if (p.quant != primary_quant)
+      continue;
+    any_primary = true;
+    const Dependencies &d = prefix.cones[p.position];
+    bound = std::max (bound, d.bound);
+    for (Var u : d.extra)
+      cone_marks[u] = 1;
+  }
+  const auto reducible = [&] (int lit) {
+    const Place &p = place (step_kind, lit);
+    return p.quant != primary_quant && !in_resolvent[code (-lit)] &&
+           (!any_primary ||
+            (p.position >= bound && !cone_marks[p.position]));
+  };
+  std::vector<int> removed;
+  for (int lit : resolvent)
+    if (reducible (lit))
+      removed.push_back (lit);
+  for (int lit : resolvent) {
+    const Place &p = place (step_kind, lit);
+    if (p.quant == primary_quant)
+      for (Var u : prefix.cones[p.position].extra)
+        cone_marks[u] = 0;
+  }
+  for (int lit : removed)
+    in_resolvent[code (lit)] = 0;
+  std::erase_if (resolvent,
+                 [this] (int lit) { return !in_resolvent[code (lit)]; });
+}
+
 void Checker::reduce () {
+  if (prefix.has_cones ()) {
+    reduce_cones ();
+    return;
+  }
   const Quant primary_quant = primary (step_kind);
   bool any_primary = false;
   Var rightmost = 0;

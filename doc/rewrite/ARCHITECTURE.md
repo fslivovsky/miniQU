@@ -502,8 +502,11 @@ database (`reduce.cpp`, as in CaDiCaL); universal/existential reduction is
 
 #### 4.6a Dependencies by cones (`--conedeps`, added after the hand-over)
 
-Experimental, QCIR input in mode 0 without `--legacyanalyze`; no tracer, no
-internal checker and no certificate (README, "Dependencies by cones").
+Experimental, QCIR input in mode 0 without `--legacyanalyze`; no certificate
+and no trace in the older format (README, "Dependencies by cones"). Proofs:
+the QLRUP format defines reduction by these dependencies, the internal
+`Checker` reduces with the solver's own (`Checker::reduce_cones`), and
+`tests/qlrup_check.py` with the cones of the circuit, which are a subset.
 
 - Data: `Prefix::cones`, one `Dependencies {bound, extra}` per variable, empty
   unless the option is on. A primary variable depends on the secondary
@@ -544,13 +547,12 @@ internal checker and no certificate (README, "Dependencies by cones").
   `--ccminmode=3`, 211 against 215 with jctc seven times slower; for cubes it
   was a loss almost everywhere. Variants tried: clauses only, and learning
   the result only if no secondary literal is left.
-- Soundness argument (not formalised, not covered by the Lean checker): the
-  formula with gate variables is equivalent to the DQBF in which each gate
-  variable has the dependency set above, because setting every gate variable
-  to the value of its gate is a strategy with these dependencies that
-  satisfies the encoding (also with the Plaisted-Greenbaum encoding, which
-  only drops constraints); reduction with respect to dependency sets is sound
-  there. Clauses and cubes are separate calculi with separate gate variables.
+- Soundness argument (doc/proof-format.md, "Derived constraints"; not yet
+  in the Lean checker): with a fixed winning strategy for the input variables
+  and every gate variable at the value of its gate, each derived constraint
+  is true in every play; reduction keeps that because flipping the reduced
+  variable changes no other literal. Clauses and cubes are separate calculi
+  with separate gate variables.
 
 ### 4.7 The three modes
 
