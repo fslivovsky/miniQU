@@ -131,6 +131,24 @@ variable; `Circuit::cones` freed, or computed gate by gate, during encoding.
 
 ### 1.6 Binary constraints only in the watch lists
 
+*Tried in part, not adopted.* The cheap half is CaDiCaL's: flag the watch of
+a two-literal constraint, whose blocker is then the other literal, and
+decide it in propagation without loading the constraint (the literal order
+that analysis expects is restored by two blind stores). Measured before:
+binary constraints are 0 to 90% of the constraints propagation loads,
+depending on the family (SR 90%, jctc 71%, chess 61%, klieber 0%). Measured
+after, on ten instances with identical search: no instance faster, most 1 to
+5% slower. The arenas of these benchmarks fit the cache, so the load that is
+avoided was cheap, and the flag test is paid on every watch. The patch is
+not in the repository.
+
+The full version (no arena object at all) would save, on `2.1`, at least
+35.5 million binary constraints of 12 bytes plus their 4-byte references:
+about 0.6 GB of 7.2 GB. It needs a second representation of reasons and
+conflicts in every analysis, and a place for the 64-bit proof id of each
+binary constraint, which the arena object holds today.
+
+
 *Idea.* Kissat allocates no clause for a binary clause: the watch is the
 clause. Most gate constraints of an AND gate are binary.
 
