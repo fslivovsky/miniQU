@@ -28,37 +28,33 @@ struct Watch {
 static_assert (sizeof (Watch) == 8);
 static_assert (std::is_trivially_copyable_v<Watch>);
 
-// All watch lists live in one array, the pool (as the watch stacks of
-// Kissat; OPTIMIZATIONS 1.1).  A list is a slice of it, given by an offset
-// and a size: eight bytes per list and no allocation of its own.  With one
-// 'realloc' block and a 16-byte header per list, a formula of 35 million
-// gate variables, whose lists hold two watches on average, spent 4 GB on
-// 0.84 GB of watches.
+// All watch lists live in one array, the pool (after the watch stacks of
+// Kissat; OPTIMIZATIONS 1.1).  A list is a slice of it, given by an
+// offset, a size and a capacity: twelve bytes per list and no allocation
+// of its own.  With one 'realloc' block and a 16-byte header per list, a
+// formula of 35 million gate variables, whose lists hold two watches on
+// average, spent 4 GB on 0.84 GB of watches.
 //
-// A slot of the pool that belongs to no list holds 'free_watch'.  The
-// capacity of a list is implicit: the free slots right after it.  A push
-// takes the slot after the list if it is free (or is the end of the pool),
-// and otherwise moves the list to the end of the pool with room to double,
-// leaving its old slots free; whichever list ends before those slots can
-// grow into them.  Shrinking a list frees its tail.  'compact' packs all
-// lists without free slots, in the order of the literals.
+// A list that is full moves to the end of the pool with twice its
+// capacity (the last list of the pool grows where it is) and leaves a
+// hole.  'compact' packs all lists without holes or spare capacity, in
+// the order of the literals.  (Kissat marks unused slots in place instead
+// of storing a capacity, which makes a list eight bytes; here that was 3
+// to 5 percent slower on some instances, for the marking of the slots
+// that propagation frees.)
 //
 // A push may move the pool ('realloc') and the list pushed to, never
 // another list.  Code that walks one list while pushing to others works
 // with offsets into the pool and reloads 'pool ()' after a push
-// ('propagate.hpp'); the slots of the list being walked are not free, so
-// no push can take them.  The order of the watches in a list is that of
-// the pushes, whatever moves happened.
+// ('propagate.hpp').  The order of the watches in a list is that of the
+// pushes, whatever moves happened.
 struct WatchSlice {
-  uint32_t offset = 0, size = 0;
+  uint32_t offset = 0, size = 0, capacity = 0;
 };
-
-inline constexpr Watch free_watch{Ref::none, Lit{}};
 
 class WatchPool {
   Watch *data = nullptr;
   size_t size_ = 0, capacity_ = 0;
-  size_t free_ = 0; // free slots below 'size_'
 
   void reserve (size_t min_capacity) {
     if (min_capacity <= capacity_)
@@ -77,8 +73,6 @@ class WatchPool {
     capacity_ = capacity;
   }
 
-  bool is_free (size_t slot) const { return data[slot].ref == Ref::none; }
-
 public:
   WatchPool () = default;
   WatchPool (const WatchPool &) = delete;
@@ -88,41 +82,31 @@ public:
   Watch *base () { return data; }
   const Watch *base () const { return data; }
   size_t size () const { return size_; }
-  size_t free_slots () const { return free_; }
 
   void push (WatchSlice &l, Watch w) {
-    assert (w.ref != Ref::none);
-    const size_t end = (size_t) l.offset + l.size;
-    if (l.size && end == size_) {
-      reserve (size_ + 1);
-      size_++;
-    } else if (end < size_ && is_free (end)) {
-      free_--;
+    if (l.size == l.capacity) [[unlikely]]
+      grow (l);
+    data[(size_t) l.offset + l.size++] = w;
+  }
+
+  void grow (WatchSlice &l) {
+    const size_t end = (size_t) l.offset + l.capacity;
+    const size_t room = l.capacity ? 2 * (size_t) l.capacity : 2;
+    if (l.capacity && end == size_) {
+      // Last in the pool: grows where it is.
+      reserve (size_ + room - l.capacity);
     } else {
-      // To the end of the pool, with as many free slots as it has
-      // watches (one for an empty list: most lists stay at two watches).
-      const size_t room = l.size ? 2 * (size_t) l.size : 2;
       reserve (size_ + room);
-      std::copy (data + l.offset, data + end, data + size_);
-      std::fill (data + l.offset, data + end, free_watch);
-      std::fill (data + size_ + l.size + 1, data + size_ + room,
-                 free_watch);
-      free_ += room - 1;
+      std::copy (data + l.offset, data + l.offset + l.size, data + size_);
       l.offset = static_cast<uint32_t> (size_);
-      size_ += room;
-      data[(size_t) l.offset + l.size++] = w;
-      return;
     }
-    data[end] = w;
-    l.size++;
+    size_ = (size_t) l.offset + room;
+    l.capacity = static_cast<uint32_t> (room);
   }
 
   // Keeps the first 'size' watches.
   void truncate (WatchSlice &l, uint32_t size) {
     assert (size <= l.size);
-    std::fill (data + l.offset + size, data + l.offset + l.size,
-               free_watch);
-    free_ += l.size - size;
     l.size = size;
   }
 
@@ -145,15 +129,32 @@ public:
         std::copy (data + l.offset, data + l.offset + l.size,
                    fresh + next);
         l.offset = static_cast<uint32_t> (next);
+        l.capacity = l.size;
         next += l.size;
       }
     std::free (data);
     data = fresh;
     size_ = capacity_ = live;
-    free_ = 0;
   }
 
-  void clear () { size_ = free_ = 0; }
+  void clear () { size_ = 0; }
+
+  // Lays out empty lists with the capacities they were given, in the
+  // given order, in a pool of exactly that size ('Watches::connect').
+  template <class Lists> void layout (Lists &lists) {
+    size_t next = 0;
+    for (auto &pair : lists)
+      for (WatchSlice &l : pair) {
+        assert (!l.size);
+        l.offset = static_cast<uint32_t> (next);
+        next += l.capacity;
+      }
+    if (next > UINT32_MAX)
+      fatal ("out of memory: more than 2^32 watches");
+    size_ = 0;
+    reserve (next);
+    size_ = next;
+  }
 };
 
 // One list of watches per literal and kind.  The list at '(kind, p)' is
@@ -288,11 +289,25 @@ public:
     clear_dirty_flags ();
   }
 
-  // Packs the pool if more than 'percent' of it is free slots.  Not while
-  // a list is being walked.
+  // Filling the lists in one step, when the watches are known in advance
+  // (the original constraints): 'count' every push to come, 'layout',
+  // then push.  No list moves and the pool has no hole and no spare
+  // capacity, as after 'compact'.  All lists must be empty.
+  void count (Kind kind, Lit p) { slice (kind, p).capacity++; }
+  void layout () { pool_.layout (lits); }
+
+  // The slots of the pool outside every list: what moved lists left.
+  size_t holes () const {
+    size_t owned = 0;
+    for (const auto &l : lits)
+      owned += (size_t) l[0].capacity + l[1].capacity;
+    return pool_.size () - owned;
+  }
+
+  // Packs the pool if more than 'percent' of it is holes (always with 0,
+  // which also drops the spare capacity).  Not while a list is walked.
   void compact (unsigned percent = 0) {
-    if (pool_.free_slots () * 100 <= pool_.size () * percent &&
-        (percent || !pool_.free_slots ()))
+    if (percent && holes () * 100 <= pool_.size () * percent)
       return;
     pool_.compact (lits);
   }

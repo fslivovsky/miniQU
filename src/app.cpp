@@ -188,6 +188,7 @@ void App::read_input (Solver &solver) {
     // large as the input.
     if (!opts.cert)
       circuit.reset ();
+    release_free_memory ();
   } else
     encode_qdimacs (parse_qdimacs (path), solver);
 }

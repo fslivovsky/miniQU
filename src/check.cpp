@@ -118,34 +118,28 @@ void Internal::check_invariants () const {
   // ('size_watches'), so before it there are none.
   CHECK_INVARIANT (watches.size () <= vars,
                    "watch lists of unknown variables");
-  // The pool ('watch.hpp'): every slot belongs to one list or is free.
+  // The pool ('watch.hpp'): the lists lie in it and do not overlap.
   {
     const WatchPool &pool = watches.storage ();
     std::vector<uint8_t> owned (pool.size (), 0);
-    size_t free_slots = 0;
+    size_t holes = pool.size ();
     for (Kind kind : {Kind::Clause, Kind::Cube})
       for (Var v = 0; v < watches.size (); v++)
         for (bool negative : {false, true}) {
           const WatchSlice &l = watches.slice (kind, mk_lit (v, negative));
-          if (!l.size)
+          CHECK_INVARIANT (l.size <= l.capacity, "watch list overfull");
+          if (!l.capacity)
             continue;
-          CHECK_INVARIANT ((size_t) l.offset + l.size <= pool.size (),
+          CHECK_INVARIANT ((size_t) l.offset + l.capacity <= pool.size (),
                            "watch list beyond the pool");
-          for (size_t i = l.offset; i < (size_t) l.offset + l.size; i++) {
+          for (size_t i = l.offset; i < (size_t) l.offset + l.capacity;
+               i++) {
             CHECK_INVARIANT (!owned[i], "watch slot in two lists");
-            CHECK_INVARIANT (pool.base ()[i].ref != Ref::none,
-                             "free watch slot in a list");
             owned[i] = 1;
           }
+          holes -= l.capacity;
         }
-    for (size_t i = 0; i < pool.size (); i++)
-      if (!owned[i]) {
-        CHECK_INVARIANT (pool.base ()[i].ref == Ref::none,
-                         "watch slot outside every list is not free");
-        free_slots++;
-      }
-    CHECK_INVARIANT (free_slots == pool.free_slots (),
-                     "count of free watch slots");
+    CHECK_INVARIANT (holes == watches.holes (), "count of pool holes");
   }
   for (Kind kind : {Kind::Clause, Kind::Cube})
     for (const auto *lists : {&irredundant, &redundant})

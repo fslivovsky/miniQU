@@ -22,6 +22,18 @@ The comparison is with CaDiCaL and Kissat, from memory of their sources.
 
 ### 1.1 Watch lists in one shared array
 
+*Done* (`watch.hpp`). All lists are slices of one pool, with offset, size
+and capacity in a 12-byte header; a full list moves to the end with twice
+its capacity, and the pool is packed at garbage collections when a quarter
+of it is holes. The watches of the original constraints are built in one
+pass when the search starts (`connect_watches`), and the application returns
+freed allocator memory to the system after encoding (`release_free_memory`),
+which matters once the tables are large blocks that cannot reuse it. On
+`2.1`: peak 7.9 GB and 7.2 GB during search, from 9.1 and 8.8 GB; the search
+is identical. Kissat's 8-byte header (free slots marked in place, no stored
+capacity) was tried first and was 2% slower over 17 instances, up to 9%.
+
+
 *Now.* `Watches` is a vector of `WatchList`, one per literal and kind; each
 list is a 16-byte header and its own `realloc` block (`watch.hpp`). Gate
 constraints are binary or ternary, so nearly every one of the tens of millions

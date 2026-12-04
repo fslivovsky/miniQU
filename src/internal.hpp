@@ -241,6 +241,11 @@ struct Internal {
   // The input carries both encodings (QCIR, ARCHITECTURE 4.5): reaching
   // a complete assignment without conflict is then an internal error.
   bool complete = false;
+  // The constraints added so far are not watched yet: 'search' connects
+  // them in one step ('connect_watches').  Set by the front end before
+  // the first constraint; loading a large formula watch by watch moves
+  // most lists several times and doubles the pool.
+  bool deferred_watches = false;
   std::atomic<bool> terminated = false;
   Status status = Status::Unknown;
 
@@ -271,6 +276,7 @@ struct Internal {
   void mark_garbage (Ref);
   void shrink_constraint (Ref, uint32_t new_size);
   void attach (Ref);
+  void connect_watches ();
   void detach (Ref);
   void found_empty (Kind, std::span<const Lit> move = {});
   // What a new constraint stores of its id: nothing unless a tracer is

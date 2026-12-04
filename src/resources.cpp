@@ -5,6 +5,10 @@
 #include "resources.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <sys/resource.h>
 
 namespace miniqu {
@@ -28,6 +32,12 @@ void limit_time (int seconds) {
 void limit_memory (int megabytes) {
   if (megabytes > 0)
     lower_soft_limit (RLIMIT_AS, (rlim_t) megabytes << 20, "memory");
+}
+
+void release_free_memory () {
+#ifdef __GLIBC__
+  malloc_trim (0);
+#endif
 }
 
 uint64_t maximum_resident_set_size () {

@@ -8,7 +8,7 @@
 
 using namespace miniqu;
 
-static_assert (sizeof (WatchSlice) == 8);
+static_assert (sizeof (WatchSlice) == 12);
 
 static Watch mk_watch (uint32_t i) {
   return Watch{static_cast<Ref> (i), mk_lit (i)};
@@ -25,28 +25,26 @@ static bool holds (std::span<const Watch> list,
   return true;
 }
 
-// Every slot of the pool below its size belongs to exactly one list or is
-// free, and the free count is right.
+// The lists lie in the pool and do not overlap.
 static void check_pool (const Watches &watches) {
   const WatchPool &pool = watches.storage ();
   std::vector<int> owners (pool.size (), 0);
+  size_t holes = pool.size ();
   for (Var v = 0; v < watches.size (); v++)
     for (bool negative : {false, true})
       for (Kind kind : {Kind::Clause, Kind::Cube}) {
         const WatchSlice &l = watches.slice (kind, mk_lit (v, negative));
-        if (!l.size)
+        CHECK (l.size <= l.capacity);
+        if (!l.capacity)
           continue;
-        CHECK (l.offset + (size_t) l.size <= pool.size ());
-        for (size_t i = l.offset; i < l.offset + (size_t) l.size; i++)
+        CHECK (l.offset + (size_t) l.capacity <= pool.size ());
+        for (size_t i = l.offset; i < l.offset + (size_t) l.capacity; i++)
           owners[i]++;
+        holes -= l.capacity;
       }
-  size_t free_slots = 0;
-  for (size_t i = 0; i < pool.size (); i++) {
-    const bool is_free = pool.base ()[i].ref == Ref::none;
-    CHECK_EQ (owners[i], is_free ? 0 : 1);
-    free_slots += is_free;
-  }
-  CHECK_EQ (free_slots, pool.free_slots ());
+  for (size_t i = 0; i < pool.size (); i++)
+    CHECK (owners[i] <= 1);
+  CHECK_EQ (holes, watches.holes ());
 }
 
 // Lists keep the order of their pushes whatever moves in the pool, and
@@ -73,9 +71,9 @@ static void test_growth () {
     const auto [kind, p] = list_of (n);
     CHECK (holds (std::as_const (watches) (kind, p), expected[n]));
   }
-  CHECK (watches.storage ().free_slots () > 0);
+  CHECK (watches.holes () > 0);
 
-  // Truncating frees the tail, erasing keeps the order.
+  // Truncating and erasing keep the order.
   {
     const auto [kind, p] = list_of (3);
     watches.truncate (kind, p, 5);
@@ -92,7 +90,7 @@ static void test_growth () {
   }
   check_pool (watches);
 
-  // An emptied list can be filled again, and the freed slots are reused.
+  // An emptied list can be filled again.
   for (uint32_t i = 0; i < 30; i++) {
     const auto [kind, p] = list_of (4);
     watches.push (kind, p, mk_watch (next));
@@ -100,9 +98,9 @@ static void test_growth () {
   }
   check_pool (watches);
 
-  // Compaction leaves no free slot and keeps every list.
+  // Compaction leaves no hole and no spare capacity, and keeps every list.
   watches.compact ();
-  CHECK_EQ (watches.storage ().free_slots (), 0u);
+  CHECK_EQ (watches.holes (), 0u);
   size_t total = 0;
   for (size_t n = 0; n < 200; n++) {
     const auto [kind, p] = list_of (n);
@@ -126,12 +124,14 @@ static void test_growth () {
     const auto [kind, p] = list_of (n);
     CHECK (holds (std::as_const (watches) (kind, p), expected[n]));
   }
-  // Packing only when enough of the pool is free.
+  // Packing only when enough of the pool is holes.
   const size_t before = watches.storage ().size ();
+  CHECK (watches.holes () > 0);
   watches.compact (99);
   CHECK_EQ (watches.storage ().size (), before);
   watches.compact (10);
-  CHECK_EQ (watches.storage ().free_slots (), 0u);
+  CHECK_EQ (watches.holes (), 0u);
+  CHECK (watches.storage ().size () < before);
 }
 
 static void test_watches () {

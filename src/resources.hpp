@@ -14,6 +14,12 @@ void limit_time (int seconds);
 // Limit on the address space: allocations beyond it fail.
 void limit_memory (int megabytes);
 
+// Gives the memory the allocator holds for freed blocks back to the
+// system, where it can (glibc).  After a phase that freed many small
+// blocks whose space the large tables of the solver cannot reuse: the
+// parsed circuit and the cones are gigabytes on the largest inputs.
+void release_free_memory ();
+
 // Peak resident set size in bytes.
 uint64_t maximum_resident_set_size ();
 

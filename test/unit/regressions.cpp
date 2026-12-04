@@ -22,6 +22,9 @@ static void check (const std::filesystem::path &path, int mode,
   else
     encode (parse_qcir (path.string ()), solver, early_tseitin);
   Internal &internal = internal_of (solver);
+  // The front end leaves the watches to the search.
+  if (internal.deferred_watches)
+    internal.connect_watches ();
   internal.check_invariants ();
   const std::string name = path.filename ().string ();
   const bool sat = name.find (".sat.") != std::string::npos;

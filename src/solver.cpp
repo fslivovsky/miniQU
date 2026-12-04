@@ -150,6 +150,7 @@ void Solver::add_original (Kind kind, std::span<const int> lits,
   if (impl->stage != Stage::Constraints) {
     impl->stage = Stage::Constraints;
     impl->connect_checker ();
+    impl->internal.deferred_watches = true;
   }
   impl->lits.clear ();
   for (int lit : lits)

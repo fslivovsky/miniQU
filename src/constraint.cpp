@@ -122,7 +122,7 @@ Ref Internal::new_constraint (uint64_t id, Kind kind,
   if (learnt)
     c.set_glue (glue);
   (learnt ? redundant : irredundant)[index (kind)].push_back (ref);
-  if (lits.size () > 1)
+  if (lits.size () > 1 && !deferred_watches)
     attach (ref);
   LOG (ref, "new");
   return ref;
@@ -134,6 +134,29 @@ void Internal::attach (Ref ref) {
   const Kind kind = c.kind ();
   watches.push (kind, watch_key (kind, c[0]), Watch{ref, c[1]});
   watches.push (kind, watch_key (kind, c[1]), Watch{ref, c[0]});
+}
+
+// The watches of all constraints at once, in the order 'attach' would
+// have pushed them ('deferred_watches').
+void Internal::connect_watches () {
+  assert (deferred_watches && !decision_level ());
+  deferred_watches = false;
+  for (const bool counting : {true, false}) {
+    for (Kind kind : {Kind::Clause, Kind::Cube})
+      for (const auto *lists : {&irredundant, &redundant})
+        for (const Ref ref : (*lists)[index (kind)]) {
+          const Constraint &c = deref (arena, ref);
+          if (c.size () < 2)
+            continue;
+          if (counting) {
+            watches.count (kind, watch_key (kind, c[0]));
+            watches.count (kind, watch_key (kind, c[1]));
+          } else
+            attach (ref);
+        }
+    if (counting)
+      watches.layout ();
+  }
 }
 
 // Strict: searches both lists.  For a live constraint whose watched
