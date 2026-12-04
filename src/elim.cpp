@@ -165,6 +165,20 @@ bool Internal::elim_candidate (Var v) const {
                                                          : opts.elimcube;
 }
 
+// What 'connect_occs' adds to the ticks of the round: the literals of the
+// live constraints.
+int64_t Internal::connect_cost () const {
+  int64_t cost = 0;
+  for (Kind kind : {Kind::Clause, Kind::Cube})
+    for (const auto *lists : {&irredundant, &redundant})
+      for (const Ref ref : (*lists)[index (kind)]) {
+        const Constraint &c = deref (arena, ref);
+        if (!c.garbage ())
+          cost += c.size ();
+      }
+  return cost;
+}
+
 // Occurrence lists of both kinds, irredundant and learnt constraints.
 void Internal::connect_occs () {
   for (Kind kind : {Kind::Clause, Kind::Cube})
@@ -463,12 +477,20 @@ Ref Internal::eliminate () {
   if (stats.conflicts)
     stats.eliminprounds++;
   const size_t vars = prefix.size ();
-  eliminator.ticks = 0;
-  eliminator.occs.resize (4 * vars);
-  eliminator.pending.assign (vars, 0);
-  eliminator.marks.assign (2 * vars, 0);
-  eliminator.marked.assign (2 * vars, 0);
-  connect_occs ();
+  // Connecting the occurrence lists visits every literal.  If that alone
+  // uses up the budget, the round would try no variable, so it ends here,
+  // before the lists are allocated: they take several times the memory of
+  // the constraints (16 GB were not enough for a formula of 35 million
+  // variables and 121 million literals that needs 11 GB without them).
+  eliminator.ticks = connect_cost ();
+  if (eliminator.ticks < opts.elimticks) {
+    eliminator.ticks = 0;
+    eliminator.occs.resize (4 * vars);
+    eliminator.pending.assign (vars, 0);
+    eliminator.marks.assign (2 * vars, 0);
+    eliminator.marked.assign (2 * vars, 0);
+    connect_occs ();
+  }
   bool progress = true;
   while (progress && status == Status::Unknown &&
          eliminator.ticks < opts.elimticks) {

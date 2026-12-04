@@ -184,6 +184,10 @@ void App::read_input (Solver &solver) {
     circuit = parse_qcir (path);
     encode (*circuit, solver, opts.earlytseitin,
             cones () ? opts.conelimit : -1);
+    // Only the 'V' line needs the circuit (the names) after this; it is as
+    // large as the input.
+    if (!opts.cert)
+      circuit.reset ();
   } else
     encode_qdimacs (parse_qdimacs (path), solver);
 }

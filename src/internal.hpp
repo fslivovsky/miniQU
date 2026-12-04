@@ -333,6 +333,7 @@ struct Internal {
   void init_elim ();
   bool eliminating () const;
   bool elim_candidate (Var) const;
+  int64_t connect_cost () const;
   void connect_occs ();
   void flush_occs (std::vector<Ref> &);
   bool subsumed_by_resolvent (size_t size);
