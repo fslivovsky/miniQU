@@ -13,6 +13,11 @@
 #   the baseline: see doc/rewrite/STATUS.md, "Coordinator decisions after M1
 #   round 1", D1.
 #
+# "@base | options" puts these options before those of every row after it.
+# The rows below were written for the plain solver, so the base turns off
+# what the solver has on by default; "shipped" at the end is the default.
+@base | --no-dl --ccminmode=0 --no-conedeps --no-elim --no-vivify --depreset=20
+#
 # Normal configurations.
 default      |                                  | yes | conflicts restarts learned.clause learned.cube | normal
 dl           | -dl                              | yes | conflicts restarts learned.clause learned.cube dependencies | normal
@@ -128,3 +133,9 @@ conedeps-ccmin3-nodl | --conedeps -ccminmode=3 | no  | conflicts learned.clause 
 conedeps-noearly | --conedeps -no-earlytseitin  | no  | conflicts learned.clause learned.cube | normal
 conedeps-inp | --conedeps -dl --vivify --vivifyint=1 --elim --elimint=1 --rootsimpdelay=0 | no | vivifyrounds eliminprounds | normal
 conedeps-check | --conedeps -dl --check -ccminmode=3 --vivify --vivifyint=20 --elim | no | conflicts checked learned.clause learned.cube | normal
+
+# The default configuration of the solver (-dl --conedeps --ccminmode=3 --elim
+# --vivify --depreset=5), and the same with inprocessing after every conflict.
+@base |
+shipped      |                                  | yes | conflicts restarts learned.clause learned.cube dependencies minimized eliminated.clause eliminated.cube | normal
+shipped-inp  | --vivifyint=1 --elimint=1 --rootsimpdelay=0 | yes | conflicts vivifyrounds eliminprounds | normal

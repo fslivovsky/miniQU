@@ -26,6 +26,7 @@ static void learn_glues (Internal &internal, Kind kind, uint32_t glue,
 
 static void test_ema_restarts () {
   Internal internal;
+  plain (internal);
   declare (internal, "ee");
   ema_mode (internal);
   CHECK_EQ (internal.lim.restart, 3);
@@ -65,6 +66,7 @@ static void test_ema_restarts () {
 
 static void test_mode_0_ignores_averages () {
   Internal internal;
+  plain (internal);
   declare (internal, "ee");
   internal.opts.rfirst = 5;
   internal.init_restart ();
@@ -84,6 +86,7 @@ static void test_mode_0_ignores_averages () {
 // candidate is found past them without popping anything.
 static void test_reuse_prefix () {
   Internal internal;
+  plain (internal);
   declare (internal, "eeee");
   for (int i = 0; i < 3; i++)
     internal.bump_variable (0);
@@ -121,6 +124,7 @@ static void test_reuse_prefix () {
 // of its block, whatever the other blocks hold.
 static void test_reuse_blocks () {
   Internal internal;
+  plain (internal);
   declare (internal, "eaae");
   internal.bump_variable (3);
   internal.bump_variable (3);
@@ -136,6 +140,7 @@ static void test_reuse_blocks () {
 
 static void test_reuse_dl () {
   Internal internal;
+  plain (internal);
   internal.opts.dl = 1;
   declare (internal, "eee");
   internal.bump_variable (0);
@@ -153,6 +158,7 @@ static void test_reuse_dl () {
 // A due dependency reset needs level 0, both schedules.
 static void test_reuse_reset () {
   Internal internal;
+  plain (internal);
   internal.opts.dl = 1;
   declare (internal, "eee");
   decide (internal, 1);

@@ -89,11 +89,15 @@ class Config:
 
 def read_matrix(path, rows):
     configs = OrderedDict()
+    base = ''   # "@base | options": put before the options of the rows that follow
     for number, line in enumerate(open(path), 1):
         line = line.split('#', 1)[0].strip()
         if not line:
             continue
         fields = [f.strip() for f in line.split('|')]
+        if fields[0] == '@base' and len(fields) == 2:
+            base = fields[1]
+            continue
         if len(fields) not in (5, 6) or fields[2] not in ('yes', 'no') or fields[4] not in ('normal', 'stress'):
             sys.exit('regress.py: %s:%d: expected "name | options | yes/no | counters | normal/stress [| limit]"' %
                      (path, number))
@@ -106,7 +110,7 @@ def read_matrix(path, rows):
             if fields[4] != 'stress' or not 0 <= limit <= 100:
                 sys.exit('regress.py: %s:%d: the limit "%s" must be a percentage and is only allowed on stress rows' %
                          (path, number, fields[5]))
-        configs[fields[0]] = Config(fields[0], fields[1], fields[2] == 'yes', fields[3].split(),
+        configs[fields[0]] = Config(fields[0], (base + ' ' + fields[1]).strip(), fields[2] == 'yes', fields[3].split(),
                                     fields[4] == 'stress', True, limit)
     if rows == ['all']:
         return list(configs.values())

@@ -502,8 +502,11 @@ database (`reduce.cpp`, as in CaDiCaL); universal/existential reduction is
 
 #### 4.6a Dependencies by cones (`--conedeps`, added after the hand-over)
 
-Experimental, QCIR input in mode 0 without `--legacyanalyze`; no certificate
-and no trace in the older format (README, "Dependencies by cones"). Proofs:
+On by default (with `--dl --ccminmode=3 --elim --vivify --depreset=5`, the
+default configuration since the seeded measurements of README, "Usage").
+QCIR input in mode 0 without `--legacyanalyze`; no certificate and no trace
+in the older format: `app.cpp` leaves the cones out when one of these is
+asked for (README, "Dependencies by cones"). Proofs:
 the QLRUP format defines reduction by these dependencies, the internal
 `Checker` reduces with the solver's own (`Checker::reduce_cones`), and
 `tests/qlrup_check.py` with the cones of the circuit, which are a subset.
@@ -1159,7 +1162,7 @@ added. From M1:
 | `tier1limit`, `tier2limit` | 50, 90 | 0..100 | - | percent of the uses that tier 1 and tier 2 cover: the limit is the smallest glue (at least 1) whose cumulative uses reach that share |
 | `tier1minglue`, `tier2minglue` | 0, 0 | 0..100 | - | lowest values of the recomputed limits (tier 2 is then forced above tier 1) |
 | `luby`, `rfirst`, `rinc` | 1, 100, 200 (%) | `rfirst` 1.., `rinc` 100.. | `--no-luby --rfirst=1 --rinc=100` | restart after every conflict |
-| `depreset` | 20 | 1..1e9 | 1 | reset dependencies every n-th restart (`--restartmode=0`) |
+| `depreset` | 5 | 1..1e9 | 1 | reset dependencies every n-th restart (`--restartmode=0`) |
 | `restartmode` | 0 | 0..1 | - | M2-T6: 0 = the schedule of `luby`/`rfirst`/`rinc`, 1 = glue averages per kind (CaDiCaL `restarting`); heuristic, no proof steps |
 | `restartint` | 2 | 1..1e9 | 1 | mode 1: minimum conflicts between two restarts |
 | `restartmargin` | 10 | 0..100 | 0 | mode 1: restart when `fast > (1 + margin/100) * slow` for the kind learnt last |
@@ -1169,7 +1172,7 @@ added. From M1:
 | `rootsimp` | 1 | 0..1 | - | M2-T4: root-level simplification (`simplify.cpp`) when root literals are new; modes 0 and 1 only (off in mode 2 whatever the option says) |
 | `rootsimpdelay` | 1 | 0..1 | 0 | wait until `propagations >= lim.simplify`, where each run sets `lim.simplify = propagations + literals in all stored constraints` (MiniSat's `simpDB_props`); 0 = simplify after every complete propagation that brought new root literals |
 
-| `ccminmode` | 0 | 0..3 | 3 | M2-T5: learnt-constraint minimisation (0 none, 1 basic, 2 deep, 3 deep with reduction); with a proof the removed literals are resolved away by a chain of reason ids (7.5, 8.2) |
+| `ccminmode` | 3 | 0..3 | 3 | M2-T5: learnt-constraint minimisation (0 none, 1 basic, 2 deep, 3 deep with reduction); with a proof the removed literals are resolved away by a chain of reason ids (7.5, 8.2) |
 
 **Defaults as shipped after M2-T7.** The adopt items are on (`tiers`,
 `glueupdate`, `reduceint=300`, `reducetarget=75`, `rootsimp`, `reusetrail`);

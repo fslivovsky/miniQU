@@ -14,6 +14,7 @@ static constexpr Kind Clause = Kind::Clause, Cube = Kind::Cube;
 
 static void test_prefix () {
   Internal internal;
+  plain (internal);
   declare (internal, "eEaeAa");
   const Prefix &prefix = internal.prefix;
   CHECK_EQ (prefix.blocks.size (), 4u);
@@ -55,6 +56,7 @@ static void test_prefix () {
 // With a tracer, so that the constraints store their ids.
 static void test_normalisation () {
   Internal internal;
+  plain (internal);
   Proof proof{&internal};
   proof.connect (std::make_unique<Recorder> ());
   internal.proof = &proof;
@@ -94,6 +96,7 @@ static void test_normalisation () {
 
 static void test_units () {
   Internal internal;
+  plain (internal);
   declare (internal, "eaea");
   const Ref clause = add (internal, Clause, {-1});
   const Ref cube = add (internal, Cube, {2});
@@ -126,6 +129,7 @@ static void test_decided () {
   {
     // Complementary unit clauses: the empty clause takes an id.
     Internal internal;
+    plain (internal);
     declare (internal, "ea");
     add (internal, Clause, {1});
     add (internal, Clause, {-1});
@@ -140,6 +144,7 @@ static void test_decided () {
   }
   {
     Internal internal;
+    plain (internal);
     declare (internal, "ea");
     add (internal, Cube, {-2});
     add (internal, Cube, {2});
@@ -149,6 +154,7 @@ static void test_decided () {
     // A clause over universal variables only reduces to the empty clause,
     // a cube over existential ones to the empty cube.
     Internal internal;
+    plain (internal);
     declare (internal, "ae");
     add (internal, Clause, {1});
     CHECK (internal.status == Status::False);
@@ -157,6 +163,7 @@ static void test_decided () {
   }
   {
     Internal internal;
+    plain (internal);
     declare (internal, "ae");
     add (internal, Cube, {-1, 2});
     CHECK (internal.status == Status::Unknown);
@@ -166,6 +173,7 @@ static void test_decided () {
   {
     // The empty constraint as input (QDIMACS line "0").
     Internal internal;
+    plain (internal);
     declare (internal, "e");
     add (internal, Clause, {});
     CHECK (internal.status == Status::False);

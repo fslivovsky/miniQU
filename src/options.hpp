@@ -18,17 +18,17 @@ namespace miniqu {
 #define OPTIONS \
   OPTION (mode, 0, 0, 2, \
           "0=Q-resolution, 1=QU-resolution, 2=long-distance") \
-  OPTION (dl, 0, 0, 1, "dependency learning") \
+  OPTION (dl, 1, 0, 1, "dependency learning") \
   OPTION (cert, 0, 0, 1, "print the certificate (V line)") \
   OPTION (qcir, 0, 0, 1, "read QCIR even if the file is not recognised") \
   OPTION (earlytseitin, 1, 0, 1, "early Tseitin variable introduction") \
   OPTION (verb, 1, 0, 3, "verbosity level") \
-  OPTION (ccminmode, 0, 0, 3, \
+  OPTION (ccminmode, 3, 0, 3, \
           "learnt minimisation: 0=none 1=basic 2=deep 3=deep+reduction") \
   OPTION (legacyanalyze, 0, 0, 1, "analysis as in the old solver") \
-  OPTION (conedeps, 0, 0, 1, \
+  OPTION (conedeps, 1, 0, 1, \
           "gate variables depend only on the cone of their gate (QCIR " \
-          "input, mode 0, no proof; experimental)") \
+          "input, mode 0; off with legacyanalyze, cert and trace)") \
   OPTION (conelimit, 64, 0, 1000000000, \
           "largest set of variables stored per gate, with conedeps") \
   OPTION (phasesaving, 2, 0, 2, "0=none, 1=limited, 2=full") \
@@ -77,7 +77,7 @@ namespace miniqu {
   OPTION (rootsimpdelay, 1, 0, 1, \
           "simplify at the root only after as many propagations as " \
           "stored literals") \
-  OPTION (depreset, 20, 1, 1000000000, \
+  OPTION (depreset, 5, 1, 1000000000, \
           "reset dependencies every n restarts, with restartmode=0") \
   OPTION (restartmode, 0, 0, 1, \
           "0=Luby/geometric schedule, 1=glue averages per kind") \
@@ -93,7 +93,7 @@ namespace miniqu {
           "reset dependencies every n conflicts, with restartmode=1") \
   OPTION (reusetrail, 1, 0, 1, \
           "keep the trail prefix whose decisions a restart would redo") \
-  OPTION (elim, 0, 0, 1, \
+  OPTION (elim, 1, 0, 1, \
           "bounded variable elimination (QCIR input, modes 0 and 1)") \
   OPTION ( \
       elimclause, 1, 0, 1, \
@@ -117,7 +117,7 @@ namespace miniqu {
   OPTION (elimticks, 100000000, 0, 1000000000, \
           "literal visits one elimination round may spend") \
   OPTION ( \
-      vivify, 0, 0, 1, \
+      vivify, 1, 0, 1, \
       "vivify learnt constraints in inprocessing rounds (modes 0 and 1)") \
   OPTION (vivifyclause, 1, 0, 1, "vivify learnt clauses, with vivify") \
   OPTION (vivifycube, 1, 0, 1, "vivify learnt cubes, with vivify") \

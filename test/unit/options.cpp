@@ -50,7 +50,7 @@ int main () {
   CHECK_EQ (o.vardecay, 950);
   CHECK_EQ (o.gcfrac, 20);
   CHECK_EQ (o.tier1glue, 2);
-  CHECK_EQ (o.depreset, 20);
+  CHECK_EQ (o.depreset, 5);
   CHECK_EQ (o.restartmode, 0);
   CHECK_EQ (o.restartint, 2);
   CHECK_EQ (o.restartmargin, 10);

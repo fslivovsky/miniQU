@@ -147,11 +147,11 @@ add_test(NAME encoding-diff
 set_tests_properties(encoding-diff PROPERTIES
                      ENVIRONMENT ENCODING_DUMP=$<TARGET_FILE:encoding-dump>)
 
-# End-to-end: 20 fuzz seeds of the default and the dependency-learning
+# End-to-end: 20 fuzz seeds of the plain, the dependency-learning and the default
 # configuration against the baseline and the brute-force evaluator, and the
 # regression instances, with their proofs checked by the Lean checker.
 add_test(NAME fuzz
-         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/regress.sh -S -s 1:20 -M default,dl -j 8
+         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/regress.sh -S -s 1:20 -M default,dl,shipped -j 8
                  $<TARGET_FILE:miniQU>
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 set_tests_properties(fuzz PROPERTIES ENVIRONMENT REGRESS_WORK=${CMAKE_BINARY_DIR}/regress)

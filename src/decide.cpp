@@ -57,6 +57,8 @@ bool Internal::decide () {
                     [] (const Block &b) { return b.unassigned > 0; });
   Var v;
   if (opts.dl) {
+    if (heaps.empty ()) // no decision variable at all
+      return false;
     update_dependency_watches ();
     Heap &heap = heaps[0];
     do {

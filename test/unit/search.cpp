@@ -25,6 +25,7 @@ static Ref conflict_of (Internal &internal) {
 
 static void test_luby () {
   Internal internal;
+  plain (internal);
   internal.opts.rfirst = 1;
   const std::vector<int64_t> luby = {1, 1, 2, 1, 1, 2, 4, 1,
                                      1, 2, 1, 1, 2, 4, 8, 1};
@@ -45,6 +46,7 @@ static void test_luby () {
 
 static void test_glue () {
   Internal internal;
+  plain (internal);
   declare (internal, "eeee");
   add (internal, Clause, {1});
   decide (internal, 2);
@@ -59,6 +61,7 @@ static void test_glue () {
 // the clause is learnt with glue 2 and asserts -2 on level 1.
 static void test_learn_clause () {
   Internal internal;
+  plain (internal);
   declare (internal, "aee");
   add (internal, Clause, {1, -2, 3});
   add (internal, Clause, {1, -2, -3});
@@ -79,6 +82,7 @@ static void test_learn_clause () {
 // The dual cube: existential 1 stays, the cube asserts -2 on level 1.
 static void test_learn_cube () {
   Internal internal;
+  plain (internal);
   declare (internal, "eaa");
   add (internal, Cube, {-1, 2, -3});
   add (internal, Cube, {-1, 2, 3});
@@ -100,6 +104,7 @@ static void test_learn_cube () {
 // Variable 2 is not a decision variable, as a gate.
 static void test_resolve_right_of_blocked () {
   Internal internal;
+  plain (internal);
   declare (internal, "eEae");
   add (internal, Clause, {-1, 4});
   add (internal, Clause, {2, 3, -4});
@@ -121,6 +126,7 @@ static void test_resolve_right_of_blocked () {
 // backjumps to the root.
 static void test_learn_unit () {
   Internal internal;
+  plain (internal);
   declare (internal, "eae");
   add (internal, Clause, {-1, 2, 3});
   add (internal, Clause, {-1, 2, -3});
@@ -140,6 +146,7 @@ static void test_learn_unit () {
 // which counts level 0 in its glue and backjumps to the root.
 static void test_root_literal_stays () {
   Internal internal;
+  plain (internal);
   declare (internal, "eee");
   add (internal, Clause, {1});
   add (internal, Clause, {-1, -2, 3});
@@ -155,6 +162,7 @@ static void test_root_literal_stays () {
 
 static void test_empty () {
   Internal internal;
+  plain (internal);
   declare (internal, "ae");
   add (internal, Clause, {1, 2});
   add (internal, Clause, {1, -2});
@@ -166,6 +174,7 @@ static void test_empty () {
 
 static void test_decide () {
   Internal internal;
+  plain (internal);
   declare (internal, "eEa");
   CHECK (internal.decide ());
   // Initial phase false; the gate variable 2 is never decided.
@@ -190,6 +199,7 @@ static void test_decide () {
 static void test_seed () {
   for (int seed : {0, 7}) {
     Internal internal;
+    plain (internal);
     internal.opts.seed = seed;
     declare (internal, "eaEe");
     Random random (seed ? seed : 1);
@@ -202,6 +212,7 @@ static void test_seed () {
 // the existential 2 by reduction, which is bumped.
 static void test_initial_cube () {
   Internal internal;
+  plain (internal);
   declare (internal, "aee");
   add (internal, Clause, {-1, 2});
   add (internal, Clause, {2, 3});

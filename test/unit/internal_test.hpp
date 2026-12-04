@@ -22,6 +22,18 @@ inline std::vector<miniqu::Lit> lits (std::initializer_list<int> dimacs) {
   return result;
 }
 
+// The solver without what is on by default (dependency learning,
+// minimisation, elimination, vivification): tests of the basic algorithms
+// state their expectations for this configuration.  Call it before the
+// first variable is declared.
+inline void plain (miniqu::Internal &internal) {
+  internal.opts.dl = 0;
+  internal.opts.ccminmode = 0;
+  internal.opts.elim = 0;
+  internal.opts.vivify = 0;
+  internal.opts.depreset = 20;
+}
+
 // One character per variable, in prefix order: 'e' / 'a' an existential /
 // universal decision variable, 'E' / 'A' one that is never decided.
 inline void declare (miniqu::Internal &internal, const char *prefix) {

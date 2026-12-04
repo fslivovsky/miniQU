@@ -100,6 +100,7 @@ class App {
 
   bool qcir_input () const;
   void parse_arguments (int argc, char **argv);
+  bool cones () const;
   void connect_tracers (Solver &) const;
   void read_input (Solver &);
   void print_certificate (const Solver &) const;
@@ -142,18 +143,30 @@ bool App::qcir_input () const {
   return opts.qcir || (!files.empty () && ends_with (files[0], "qcir"));
 }
 
+// Whether gate variables get the dependencies of their cones.  The option
+// is on by default and only applies to QCIR input in mode 0 without
+// '--legacyanalyze', '--trace' and '--cert'; asking for it explicitly
+// together with one of those is an error.
+bool App::cones () const {
+  if (!opts.conedeps || !qcir_input ())
+    return false;
+  const bool mode = opts.mode != 0 || opts.legacyanalyze;
+  const bool output = trace_path || opts.cert;
+  if (!mode && !output)
+    return true;
+  for (const auto &[name, value] : given)
+    if (name == "conedeps" && value)
+      fatal (mode ? "--conedeps needs mode 0 without --legacyanalyze."
+                  : "--conedeps is not available with --trace or --cert.");
+  return false;
+}
+
 void App::connect_tracers (Solver &solver) const {
   if (proof_path) {
     if (!qcir_input () || opts.mode == 2)
       fatal ("Proofs are only available for QCIR input in modes 0 and 1.");
     solver.connect_tracer (std::make_unique<QlrupTracer> (
         open_output (*proof_path, "proof"), opts.proofbinary));
-  }
-  if (opts.conedeps && qcir_input ()) {
-    if (opts.mode != 0 || opts.legacyanalyze)
-      fatal ("--conedeps needs mode 0 without --legacyanalyze.");
-    if (trace_path || opts.cert)
-      fatal ("--conedeps is not available with --trace or --cert.");
   }
   if (trace_path) {
     if (opts.mode == 2)
@@ -170,7 +183,7 @@ void App::read_input (Solver &solver) {
   if (qcir_input ()) {
     circuit = parse_qcir (path);
     encode (*circuit, solver, opts.earlytseitin,
-            opts.conedeps ? opts.conelimit : -1);
+            cones () ? opts.conelimit : -1);
   } else
     encode_qdimacs (parse_qdimacs (path), solver);
 }

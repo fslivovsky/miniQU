@@ -17,6 +17,7 @@ static void pop_and_decide (Internal &internal, int dimacs) {
 
 static void test_phases (int phasesaving, std::vector<int> expected) {
   Internal internal;
+  plain (internal);
   internal.opts.phasesaving = phasesaving;
   declare (internal, "eeaee");
   add (internal, Kind::Clause, {-1, 2});
