@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <deque>
 #include <vector>
 
 namespace miniqu {
@@ -56,9 +57,45 @@ enum class Status : uint8_t { Unknown, True, False };
 // one, and 'watching[u]' lists the variables whose watched dependency is
 // 'u'.  Trail literals before 'propagated' have had their watch lists
 // processed.  Empty unless '--dl' is given.
+// A list of variables per variable, for the few variables that have one:
+// four bytes per variable and a vector per list in use.  (Gate variables
+// are never decided, so in a circuit of millions of gates a handful of
+// variables have dependencies; a vector per variable took 3 GB of 13 on
+// the largest benchmark.)  Reading a list never creates it, 'list' does;
+// references to lists stay valid when other lists are created.
+class VarLists {
+  std::vector<uint32_t> slots; // per variable: index into 'lists' plus one
+  std::deque<std::vector<Var>> lists;
+  static inline const std::vector<Var> none;
+
+public:
+  void add_var () { slots.push_back (0); }
+  void reserve (size_t vars) { slots.reserve (vars); }
+  Var size () const { return static_cast<Var> (slots.size ()); }
+  const std::vector<Var> &operator[] (Var v) const {
+    return slots[v] ? lists[slots[v] - 1] : none;
+  }
+  // Null if 'v' never had a list.
+  std::vector<Var> *find (Var v) {
+    return slots[v] ? &lists[slots[v] - 1] : nullptr;
+  }
+  std::vector<Var> &list (Var v) {
+    if (!slots[v]) {
+      lists.emplace_back ();
+      slots[v] = static_cast<uint32_t> (lists.size ());
+    }
+    return lists[slots[v] - 1];
+  }
+  // Empties every list.
+  void clear () {
+    for (std::vector<Var> &l : lists)
+      l.clear ();
+  }
+};
+
 struct Depend {
-  std::vector<std::vector<Var>> on;
-  std::vector<std::vector<Var>> watching;
+  VarLists on;
+  VarLists watching;
   size_t propagated = 0;
   int64_t learned = 0; // learnt constraints at the last reset
   int64_t recorded = 0; // dependencies at the last reset
@@ -221,6 +258,7 @@ struct Internal {
   }
 
   // internal.cpp
+  void reserve_vars (size_t vars);
   Var add_var (Quant, bool decision, int proof_number);
   void size_watches ();
   [[nodiscard]] Status solve ();

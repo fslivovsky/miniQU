@@ -205,7 +205,30 @@ static void test_heap_contents () {
   CHECK (internal.heaps[0].contains (0));
 }
 
+// 'VarLists': reading never creates a list, and references survive the
+// creation of other lists.
+static void test_var_lists () {
+  VarLists lists;
+  for (int i = 0; i < 1000; i++)
+    lists.add_var ();
+  CHECK_EQ (lists.size (), 1000u);
+  CHECK (lists[7].empty () && !lists.find (7));
+  std::vector<Var> &seven = lists.list (7);
+  seven.push_back (3);
+  for (Var v = 100; v < 900; v++)
+    lists.list (v).push_back (v);
+  seven.push_back (4);
+  CHECK (lists[7] == std::vector<Var> ({3, 4}));
+  CHECK (lists.find (7) == &seven);
+  CHECK (lists[500] == std::vector<Var> ({500}));
+  CHECK (!lists.find (99));
+  lists.clear ();
+  CHECK (lists[7].empty () && lists[500].empty ());
+  CHECK (lists.find (7) == &seven);
+}
+
 int main () {
+  test_var_lists ();
   test_watches ();
   test_heap_contents ();
   test_reset_schedule ();

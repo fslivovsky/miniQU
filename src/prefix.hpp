@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace miniqu {
@@ -34,7 +35,33 @@ struct VarInfo {
 // entry a variable depends on every secondary variable left of it.
 struct Dependencies {
   Var bound;
-  std::vector<Var> extra;
+  std::span<const Var> extra;
+};
+
+// The dependencies of all variables.  Eight bytes per variable, and each
+// distinct list of 'extra' variables is stored once: the gates of a circuit
+// share few lists (2731 distinct ones among 15 million on the largest
+// benchmark, with 272 million entries in total).
+class Cones {
+  std::vector<Var> bounds;       // per variable
+  std::vector<uint32_t> offsets; // per variable: its list in 'pool'
+  // Lists, each as its length followed by its variables; the empty list
+  // is at offset 0.
+  std::vector<Var> pool{0};
+  std::unordered_multimap<uint64_t, uint32_t> known; // hash -> offset
+
+  uint32_t intern (std::span<const Var> extra);
+
+public:
+  bool empty () const { return bounds.empty (); }
+  size_t size () const { return bounds.size (); }
+  // Every variable depends on all variables left of it.
+  void init (Var vars);
+  void set (Var v, Var bound, std::span<const Var> extra);
+  Dependencies operator[] (Var v) const {
+    const Var *list = pool.data () + offsets[v];
+    return {bounds[v], {list + 1, *list}};
+  }
 };
 
 struct Prefix {
@@ -43,7 +70,7 @@ struct Prefix {
 
   // Per variable, empty unless some variable was given dependencies; then
   // 'cones[v].bound' is 'v' for the variables that were not.
-  std::vector<Dependencies> cones;
+  Cones cones;
   mutable std::vector<uint8_t> cone_marks; // scratch of 'qreduce'
 
   bool has_cones () const { return !cones.empty (); }

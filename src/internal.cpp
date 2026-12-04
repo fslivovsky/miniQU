@@ -32,6 +32,18 @@
 
 namespace miniqu {
 
+void Internal::reserve_vars (size_t vars) {
+  prefix.vars.reserve (vars);
+  vals.reserve (2 * vars);
+  vtab.reserve (vars);
+  scores.reserve (vars);
+  phases.reserve (vars);
+  seen.reserve (vars);
+  ftab.reserve (vars);
+  depend.on.reserve (vars);
+  depend.watching.reserve (vars);
+}
+
 Var Internal::add_var (Quant quant, bool decision, int proof_number) {
   const Var v = prefix.add_var (quant, decision, proof_number);
   const Var vars = v + 1;

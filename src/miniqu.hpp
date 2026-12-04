@@ -38,6 +38,11 @@ public:
   // is out of range.  Only before the first 'add_var'.
   bool set (std::string_view option, int value);
 
+  // Optional: the number of variables 'add_var' will be called for, so
+  // that the tables per variable are allocated once at their final size
+  // (growing them by doubling leaves up to half of each unused).
+  void reserve (int vars);
+
   // Declares variable 'var'.  Consecutive calls with the same quantifier
   // form one quantifier block.  A variable with 'decision' false is never
   // decided (gate variables of a circuit).  'proof_number' is the number

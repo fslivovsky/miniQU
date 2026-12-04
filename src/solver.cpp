@@ -92,6 +92,14 @@ bool Solver::set (std::string_view option, int value) {
   return opts.set (option, value);
 }
 
+void Solver::reserve (int vars) {
+  REQUIRE (vars >= 0, "negative number of variables");
+  const size_t n = (size_t) vars;
+  impl->internal_of.reserve (n + 1);
+  impl->user_of.reserve (n);
+  impl->internal.reserve_vars (n);
+}
+
 void Solver::add_var (int var, Quant quant, bool decision,
                       int proof_number) {
   REQUIRE (impl->stage <= Stage::Variables, "add_var after add_original");

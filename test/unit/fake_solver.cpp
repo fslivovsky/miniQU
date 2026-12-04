@@ -63,6 +63,8 @@ bool Solver::set (std::string_view option, int value) {
   return true;
 }
 
+void Solver::reserve (int) {}
+
 void Solver::add_var (int var, Quant quant, bool decision,
                       int proof_number) {
   FakeCall call{FakeCall::Type::AddVar};

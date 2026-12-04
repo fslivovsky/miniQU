@@ -91,7 +91,17 @@ or it brings the memory problem back.
 
 ### 1.5 Per-variable arrays
 
-*Now.* Every variable has, besides the flat arrays (`vals`, `vtab`, `scores`,
+*Done in part.* The lists of dependency learning are created on first use
+(`VarLists`: four bytes per variable instead of a vector, 3.0 GB less on
+`2.1`, which has 2508 decision variables among 35 million); equal cone lists
+are stored once (`Cones`: 2731 distinct lists among 15 million, about 2 GB
+less); the front end announces the number of variables (`Solver::reserve`)
+so that the tables are not grown by doubling (about 1 GB of slack). Peak
+memory on `2.1` went from 12.5 GB to 9.1 GB with the search unchanged. Still
+open: scores and phases for decision variables only, and the cones that
+`Circuit::cones` builds for all gates while encoding.
+
+*Before.* Every variable has, besides the flat arrays (`vals`, `vtab`, `scores`,
 `phases`, `seen`, heap position): two `std::vector<Var>` for dependency
 learning (`depend.on`, `depend.watching`, 48 bytes, almost all empty), a
 `Dependencies` record for the cones (`Var` plus a vector, 32 bytes) and the

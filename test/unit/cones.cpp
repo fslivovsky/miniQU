@@ -84,6 +84,16 @@ static void test_qreduce () {
   prefix.set_dependencies (e, 0, extra);
   prefix.set_dependencies (f, 0, {});
   CHECK (prefix.has_cones ());
+  // Equal lists are stored once; reading gives back what was set, and
+  // the variables without an entry depend on everything left of them.
+  prefix.set_dependencies (f, 0, extra);
+  CHECK (prefix.cones[e].extra.data () == prefix.cones[f].extra.data ());
+  CHECK_EQ (prefix.cones[f].extra.size (), 1u);
+  CHECK_EQ (prefix.cones[f].extra[0], u2);
+  CHECK_EQ (prefix.cones[u2].bound, u2);
+  CHECK (prefix.cones[u2].extra.empty ());
+  prefix.set_dependencies (f, 0, {});
+  CHECK (prefix.cones[f].extra.empty ());
 
   lits = {mk_lit (u1), mk_lit (u2), mk_lit (e)};
   prefix.qreduce (lits, Kind::Clause);

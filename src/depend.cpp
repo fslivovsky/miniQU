@@ -40,8 +40,8 @@
 namespace miniqu {
 
 void Internal::add_dependency_var () {
-  depend.on.emplace_back ();
-  depend.watching.emplace_back ();
+  depend.on.add_var ();
+  depend.watching.add_var ();
 }
 
 // 'x' depends on 'y' and watches it from now on.  Called right before the
@@ -51,34 +51,37 @@ void Internal::record_dependency (Var x, Var y) {
   assert (opts.dl && y < x);
   stats.dependencies++;
   LOG ("learnt dependency of %u on %u", x + 1, y + 1);
-  std::vector<Var> &on = depend.on[x];
+  std::vector<Var> &on = depend.on.list (x);
   on.push_back (y);
   std::swap (on.front (), on.back ());
   if (on.size () > 1) {
-    std::vector<Var> &old = depend.watching[on.back ()];
+    std::vector<Var> &old = depend.watching.list (on.back ());
     const auto it = std::find (old.begin (), old.end (), x);
     assert (it != old.end ());
     *it = old.back ();
     old.pop_back ();
   }
-  depend.watching[y].push_back (x);
+  depend.watching.list (y).push_back (x);
 }
 
 void Internal::update_dependency_watches () {
   Heap &heap = heaps[0];
   while (depend.propagated < trail.size ()) {
     const Var v = var (trail[depend.propagated++]);
-    std::vector<Var> &watching = depend.watching[v];
+    std::vector<Var> *const list = depend.watching.find (v);
+    if (!list)
+      continue;
+    std::vector<Var> &watching = *list;
     size_t j = 0;
     for (const Var w : watching) {
-      std::vector<Var> &on = depend.on[w];
+      std::vector<Var> &on = depend.on.list (w);
       assert (on.front () == v);
       const auto unassigned =
           std::find_if (on.begin () + 1, on.end (),
                         [this] (Var u) { return !val (mk_lit (u)); });
       if (unassigned != on.end ()) {
         std::iter_swap (on.begin (), unassigned);
-        depend.watching[on.front ()].push_back (w);
+        depend.watching.list (on.front ()).push_back (w);
         continue;
       }
       if (!heap.contains (w))
@@ -141,10 +144,8 @@ void Internal::reset_dependencies () {
   depend.learned = stats.learned[0] + stats.learned[1];
   depend.recorded = stats.dependencies;
   LOG ("resetting dependencies");
-  for (std::vector<Var> &on : depend.on)
-    on.clear ();
-  for (std::vector<Var> &watching : depend.watching)
-    watching.clear ();
+  depend.on.clear ();
+  depend.watching.clear ();
   depend.propagated = 0;
   // Root-level assigned variables too, as the old 'resetDependencies'.
   Heap &heap = heaps[0];

@@ -158,6 +158,7 @@ public:
       : circuit (c), solver (s), n (c.variables ()) {}
 
   void encode (bool early_tseitin, int cone_limit) {
+    solver.reserve (n + 2 * circuit.gates ());
     add_prefix (early_tseitin);
     if (cone_limit >= 0)
       add_dependencies (cone_limit);

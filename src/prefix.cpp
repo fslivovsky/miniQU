@@ -21,6 +21,8 @@
 
 #include "prefix.hpp"
 
+#include "message.hpp"
+
 #include <algorithm>
 #include <cassert>
 
@@ -46,19 +48,50 @@ size_t Prefix::reduced_size (std::span<const Lit> lits, Kind kind) const {
   return size;
 }
 
+void Cones::init (Var vars) {
+  bounds.resize (vars);
+  for (Var u = 0; u < vars; u++)
+    bounds[u] = u;
+  offsets.assign (vars, 0);
+}
+
+uint32_t Cones::intern (std::span<const Var> extra) {
+  if (extra.empty ())
+    return 0;
+  uint64_t hash = 1469598103934665603ull;
+  for (Var u : extra)
+    hash = (hash ^ u) * 1099511628211ull;
+  const auto [first, last] = known.equal_range (hash);
+  for (auto it = first; it != last; ++it) {
+    const Var *list = pool.data () + it->second;
+    if (*list == extra.size () &&
+        std::equal (extra.begin (), extra.end (), list + 1))
+      return it->second;
+  }
+  if (pool.size () + extra.size () + 1 > UINT32_MAX)
+    fatal ("out of memory: more than 2^32 dependency list entries");
+  const uint32_t offset = static_cast<uint32_t> (pool.size ());
+  pool.push_back (static_cast<Var> (extra.size ()));
+  pool.insert (pool.end (), extra.begin (), extra.end ());
+  known.emplace (hash, offset);
+  return offset;
+}
+
+void Cones::set (Var v, Var bound, std::span<const Var> extra) {
+  bounds[v] = bound;
+  offsets[v] = intern (extra);
+}
+
 void Prefix::set_dependencies (Var v, Var bound,
                                std::span<const Var> extra) {
   if (cones.empty ()) {
-    cones.resize (vars.size ());
-    for (Var u = 0; u < size (); u++)
-      cones[u].bound = u;
+    cones.init (size ());
     cone_marks.assign (vars.size (), 0);
   }
   assert (cones.size () == vars.size ());
   // Never more than the position in the prefix gives.
   assert (bound <= v);
-  cones[v].bound = bound;
-  cones[v].extra.assign (extra.begin (), extra.end ());
+  cones.set (v, bound, extra);
 #ifndef NDEBUG
   for (Var u : extra)
     assert (u < v && vars[u].quant != vars[v].quant);
