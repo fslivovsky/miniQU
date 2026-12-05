@@ -51,6 +51,8 @@ struct Expander {
   // the universal variables of the one being instantiated (2: none), and
   // per gate the pass in which 'value' was computed.
   std::vector<std::vector<Lit>> queue;
+  std::vector<std::vector<Lit>> queue_blocked; // their blocked literals
+  std::vector<Lit> blocked;                    // of the current resolvent
   std::vector<uint8_t> assigned;
   std::vector<uint32_t> stamp;
   uint32_t pass = 0;

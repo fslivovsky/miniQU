@@ -160,12 +160,29 @@ void Internal::note_counterexample (Ref conflict) {
 // the asserting literal and gate literals of the resolvent depend on
 // universal literals that have to be reduced: the resolvent is in
 // 'analyzed' (the literals whose variable is 'seen').
-void Internal::note_blocked_clause () {
+//
+// Only the blocked universal literals are instantiated: those that
+// reduction cannot remove from the resolvent because an existential
+// literal in it depends on them, on the pivot level or above (the
+// universal literals of lower levels stay in the learnt clause and are
+// in nobody's way).  The others are reduced or kept as they are.
+void Internal::note_blocked_clause (int pivot_level) {
   Expander &e = expander;
   if (!e.ready || !decision_level ())
     return;
   if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
       (int64_t) e.original_vars * opts.expandmax)
+    return;
+  std::vector<Lit> &blocked = e.blocked;
+  blocked.clear ();
+  for (const Lit l : analyzed)
+    if (seen[var (l)])
+      blocked.push_back (l);
+  prefix.qreduce (blocked, Kind::Clause);
+  std::erase_if (blocked, [&] (Lit l) {
+    return e.universal_of[var (l)] < 0 || level (var (l)) < pivot_level;
+  });
+  if (blocked.empty ())
     return;
   if (opts.expandmode >= 2) {
     // The universal literals of the resolvent, counted by a hash: when
@@ -174,15 +191,9 @@ void Internal::note_blocked_clause () {
     // variables.  (Two sets with the same hash share a count; either is
     // sound to expand.)
     uint64_t hash = 1469598103934665603ull;
-    bool any = false;
-    for (const Lit l : analyzed)
-      if (seen[var (l)] && e.universal_of[var (l)] >= 0) {
-        // Order-independent: the literals come in no fixed order.
-        hash += (uint64_t) (l.x + 1) * 0x9e3779b97f4a7c15ull;
-        any = true;
-      }
-    if (!any)
-      return;
+    // Order-independent: the literals come in no fixed order.
+    for (const Lit l : blocked)
+      hash += (uint64_t) (l.x + 1) * 0x9e3779b97f4a7c15ull;
     if (e.blocked_count.size () > 4000000)
       e.blocked_count.clear ();
     const uint32_t count = ++e.blocked_count[hash];
@@ -190,10 +201,8 @@ void Internal::note_blocked_clause () {
                              : count % (uint32_t) opts.expandfreq != 0)
       return;
     std::string assignment (e.universals.size (), 2);
-    for (const Lit l : analyzed)
-      if (seen[var (l)])
-        if (const int32_t u = e.universal_of[var (l)]; u >= 0)
-          assignment[(size_t) u] = sign (l); // the literal is false
+    for (const Lit l : blocked) // the literal is false
+      assignment[(size_t) e.universal_of[var (l)]] = sign (l);
     if (opts.expandmode == 3) {
       // A copy in the blocked clause was made under some assignment and
       // still depends on a variable blocked here: the copy under both
@@ -227,6 +236,7 @@ void Internal::note_blocked_clause () {
   for (const Lit l : analyzed)
     if (seen[var (l)])
       e.queue.back ().push_back (l);
+  e.queue_blocked.push_back (blocked);
 }
 
 // With 'expandmode' 1 the waiting clauses are instantiated when the search
@@ -570,31 +580,35 @@ Ref Internal::expand_clauses () {
   assert (e.ready && simplifier.units.empty ());
   std::vector<Lit> &clause = e.clause;
   std::vector<Lit> instance;
-  for (const std::vector<Lit> &lits : e.queue) {
+  for (size_t q = 0; q < e.queue.size (); q++) {
+    const std::vector<Lit> &lits = e.queue[q];
+    const std::vector<Lit> &blocked = e.queue_blocked[q];
     if (status != Status::Unknown)
       break;
     if (++e.pass == 0) { // wrapped around
       std::fill (e.stamp.begin (), e.stamp.end (), 0);
       e.pass = 1;
     }
-    for (const Lit l : lits)
-      if (const int32_t u = e.universal_of[var (l)]; u >= 0)
-        e.assigned[(size_t) u] = sign (l); // the literal is false
+    for (const Lit l : blocked) // the literal is false
+      e.assigned[(size_t) e.universal_of[var (l)]] = sign (l);
     stats.expansions++;
     instance.clear ();
     bool satisfied = false;
     for (const Lit l : lits) {
-      if (e.universal_of[var (l)] >= 0)
+      if (const int32_t u = e.universal_of[var (l)]; u >= 0) {
+        // Dropped if it is instantiated, kept otherwise.
+        if (e.assigned[(size_t) u] == 2)
+          instance.push_back (l);
         continue;
+      }
       const uint32_t c = fanin_copy (l);
       if (c == 1)
         satisfied = true;
       else if (c >= 2)
         instance.push_back (Lit{c - 2});
     }
-    for (const Lit l : lits)
-      if (const int32_t u = e.universal_of[var (l)]; u >= 0)
-        e.assigned[(size_t) u] = 2;
+    for (const Lit l : blocked)
+      e.assigned[(size_t) e.universal_of[var (l)]] = 2;
     std::sort (instance.begin (), instance.end ());
     instance.erase (std::unique (instance.begin (), instance.end ()),
                     instance.end ());
@@ -619,6 +633,7 @@ Ref Internal::expand_clauses () {
     }
   }
   e.queue.clear ();
+  e.queue_blocked.clear ();
   if (status != Status::Unknown) {
     simplifier.units.clear ();
     return Ref::none;

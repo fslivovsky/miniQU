@@ -168,7 +168,7 @@ void Internal::analyze_q (Ref conflict) {
         // Gates are in the way of reducing this clause: expansion can
         // instantiate it as it is (expand.cpp).
         if (remaining && opts.expandmode && kind == Kind::Clause)
-          note_blocked_clause ();
+          note_blocked_clause (pivot_level);
         continue;
       }
     }

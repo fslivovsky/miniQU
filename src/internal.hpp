@@ -283,7 +283,7 @@ struct Internal {
   // expand.cpp
   void init_expand ();
   void note_counterexample (Ref conflict);
-  void note_blocked_clause ();
+  void note_blocked_clause (int pivot_level);
   [[nodiscard]] Ref expand_clauses ();
   uint32_t fanin_copy (Lit);
   uint32_t expansion_input (Lit, const uint8_t *assignment);
