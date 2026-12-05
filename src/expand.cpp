@@ -191,6 +191,32 @@ void Internal::note_blocked_clause (int pivot_level) {
   });
   if (blocked.empty ())
     return;
+  if (opts.expandmode == 4) {
+    // The blocks from the outermost one with a blocked literal inwards,
+    // with the current values (the saved phase where there is none): the
+    // copies do not depend on those blocks and still depend on the ones
+    // left of them, as position in the prefix would say, so no copy needs
+    // a list of dependencies, and only the existential inputs right of
+    // that block are copied.  For a blocked innermost block this is the
+    // expansion of a formula with one universal block.
+    if (!e.pending.empty () || e.considered++ % opts.expandint)
+      return;
+    size_t start = e.universals.size ();
+    for (const Lit l : blocked)
+      start = std::min (start, (size_t) e.universal_of[var (l)]);
+    const uint32_t depth = prefix.depth (e.universals[start]);
+    while (start && prefix.depth (e.universals[start - 1]) == depth)
+      start--;
+    std::string assignment (e.universals.size (), 2);
+    for (size_t i = start; i < e.universals.size (); i++) {
+      const Var u = e.universals[i];
+      const int value = val (mk_lit (u));
+      assignment[i] = value ? value > 0 : phases[u] > 0;
+    }
+    if (!e.expanded.count (assignment))
+      e.pending.push_back (std::move (assignment));
+    return;
+  }
   if (opts.expandmode >= 2) {
     // The universal literals of the resolvent, counted by a hash: when
     // they have blocked 'expandfreq' clauses, the circuit is copied
@@ -461,34 +487,64 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
   const size_t left = static_cast<size_t> (
       std::lower_bound (e.universals.begin (), e.universals.end (), input) -
       e.universals.begin ());
-  std::string merged = copy ? e.origin[v - e.original_vars].assignment
-                            : std::string (left, 2);
-  bool changed = false;
-  for (size_t i = 0; i < left; i++)
-    if (merged[i] == 2 && assignment[i] != 2) {
-      merged[i] = static_cast<char> (assignment[i]);
-      changed = true;
+  const auto intern = [&] (std::string &&merged) {
+    const auto [it, fresh] = e.restriction_ids.try_emplace (
+        merged, static_cast<uint32_t> (e.restrictions.size ()));
+    if (fresh) {
+      // A copy depends on everything below the first assigned universal
+      // variable and on the open ones after it.
+      Expander::Restriction r;
+      size_t first = 0;
+      while (merged[first] == 2)
+        first++;
+      r.bound = e.universals[first];
+      for (size_t i = first + 1; i < merged.size (); i++)
+        if (merged[i] == 2)
+          r.extra.push_back (e.universals[i]);
+      r.dependent = first > 0 || !r.extra.empty ();
+      r.assignment = std::move (merged);
+      e.restrictions.push_back (std::move (r));
     }
-  if (!changed)
-    return 2 + l.x;
-  std::string key = std::to_string (input) + ':' + merged;
-  const auto [it, fresh] =
-      e.input_copies.try_emplace (std::move (key), no_var);
+    return it->second;
+  };
+  uint32_t id;
+  if (copy) {
+    std::string merged =
+        e.restrictions[e.origin[v - e.original_vars].restriction]
+            .assignment;
+    bool changed = false;
+    for (size_t i = 0; i < left; i++)
+      if (merged[i] == 2 && assignment[i] != 2) {
+        merged[i] = static_cast<char> (assignment[i]);
+        changed = true;
+      }
+    if (!changed)
+      return 2 + l.x;
+    id = intern (std::move (merged));
+  } else {
+    // The same for every input with these variables left of it.
+    const auto [it, fresh] = e.left_cache.try_emplace (left, -1);
+    if (fresh) {
+      bool changed = false;
+      for (size_t i = 0; i < left && !changed; i++)
+        changed = assignment[i] != 2;
+      if (changed)
+        it->second = intern (std::string (
+            reinterpret_cast<const char *> (assignment), left));
+    }
+    if (it->second < 0)
+      return 2 + l.x;
+    id = static_cast<uint32_t> (it->second);
+  }
+  const auto [it, fresh] = e.input_copies.try_emplace (
+      (static_cast<uint64_t> (input) << 32) | id, no_var);
   if (!fresh)
     return 2 + mk_lit (it->second, sign (l)).x;
-  // It depends on everything below the first assigned universal variable
-  // and on the open ones after it.
-  size_t first = 0;
-  while (merged[first] == 2)
-    first++;
-  e.extra.clear ();
-  for (size_t i = first + 1; i < left; i++)
-    if (merged[i] == 2)
-      e.extra.push_back (e.universals[i]);
-  const bool dependent = first > 0 || !e.extra.empty ();
+  const Expander::Restriction &r = e.restrictions[id];
+  const bool dependent = r.dependent;
   const Var c =
       add_var (Quant::Exists, true, static_cast<int> (prefix.size ()) + 1);
-  prefix.set_dependencies (c, e.universals[first], e.extra);
+  prefix.set_dependencies (c, r.bound, r.extra);
   size_watches ();
   it->second = c;
   stats.expandvars++;
@@ -496,13 +552,13 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
     std::vector<Lit> &lits = e.clause;
     lits.clear ();
     for (size_t i = 0; i < left; i++)
-      if (merged[i] != 2)
-        lits.push_back (mk_lit (e.universals[i], merged[i] == 0));
+      if (r.assignment[i] != 2)
+        lits.push_back (mk_lit (e.universals[i], r.assignment[i] == 0));
     proof->add_extension (c, input, lits);
   }
   e.creator.push_back (e.current);
   e.definition.push_back (0);
-  e.origin.push_back ({input, std::move (merged)});
+  e.origin.push_back ({input, id});
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (0);
   e.universal_of.push_back (-1);
@@ -522,6 +578,7 @@ Ref Internal::expand () {
   std::vector<uint64_t> premises;
   const auto expand_one = [&] (const std::string &assignment) {
     stats.expansions++;
+    e.left_cache.clear ();
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
     // The value of a literal under the assignment: a constant for an
@@ -724,6 +781,7 @@ Ref Internal::expand_clauses () {
     for (const Lit l : blocked) // the literal is false
       e.assigned[(size_t) e.universal_of[var (l)]] = sign (l);
     stats.expansions++;
+    e.left_cache.clear ();
     instance.clear ();
     bool satisfied = false;
     for (const Lit l : lits) {
@@ -851,7 +909,9 @@ Internal::prove_input (Lit m, uint32_t code,
     const auto [it, fresh] = e.input_equivalence.try_emplace (w);
     if (fresh) {
       const Var c = var (Lit{code - 2});
-      const std::string &made = e.origin[c - e.original_vars].assignment;
+      const std::string &made =
+          e.restrictions[e.origin[c - e.original_vars].restriction]
+              .assignment;
       Expander::Equivalence &q = it->second;
       q.begin = static_cast<uint32_t> (e.support.size ());
       for (size_t i = 0; i < made.size (); i++)

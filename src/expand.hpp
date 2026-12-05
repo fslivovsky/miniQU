@@ -79,10 +79,25 @@ struct Expander {
   // gate) and that assignment.
   struct Origin {
     Var input = no_var;
-    std::string assignment;
+    uint32_t restriction = 0;
   };
   std::vector<Origin> origin;
-  std::unordered_map<std::string, Var> input_copies;
+  // The assignments of the variables left of some input, each stored
+  // once, with the dependencies of a copy made under it: the universal
+  // variables below 'bound' and those of 'extra'.
+  struct Restriction {
+    std::string assignment;
+    Var bound = 0;
+    std::vector<Var> extra;
+    bool dependent = false;
+  };
+  std::vector<Restriction> restrictions;
+  std::unordered_map<std::string, uint32_t> restriction_ids;
+  // Input and restriction to the copy.
+  std::unordered_map<uint64_t, Var> input_copies;
+  // For the assignment being expanded, by the number of universal
+  // variables left of an input: its restriction, -1 if none is assigned.
+  std::unordered_map<size_t, int64_t> left_cache;
   Var original_vars = 0;
   int64_t considered = 0;
 

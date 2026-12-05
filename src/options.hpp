@@ -136,16 +136,17 @@ namespace miniqu {
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
   OPTION (expand, 0, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
-          "with conedeps, no proof; turns elimination off; " \
-          "experimental)") \
-  OPTION (expandmode, 0, 0, 3, \
+          "with conedeps; experimental)") \
+  OPTION (expandmode, 0, 0, 4, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \
           "are computed from and assert the instantiated clause, 2=copy " \
           "the circuit under the universal literals of such a clause " \
           "once they have blocked expandfreq clauses, 3=the same, " \
           "and under them together with the assignments of the copies " \
-          "in the blocked clause, every expandfreq-th time") \
+          "in the blocked clause, every expandfreq-th time, 4=copy the " \
+          "circuit under the universal blocks from the outermost one " \
+          "that blocks a learnt clause inwards") \
   OPTION (expandfreq, 10, 1, 1000000000, \
           "clauses the same universal literals must block before the " \
           "circuit is copied under them, with expandmode=2") \
