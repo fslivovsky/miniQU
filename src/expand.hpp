@@ -35,8 +35,8 @@ struct Expander {
   std::vector<uint8_t> dependent;    // per gate
   std::vector<uint8_t> touched;      // per gate: depends on a universal
                                      // variable of the current assignment
-  size_t original_order = 0; // the original gates in 'order'
-  std::vector<Var> extra; // dependencies of the copy being made
+  size_t original_order = 0;         // the original gates in 'order'
+  std::vector<Var> extra;            // dependencies of the copy being made
   // The value of a gate under the assignment being expanded: 0 false, 1
   // true, otherwise 2 + its literal; negation flips the lowest bit.
   std::vector<uint32_t> value;
@@ -57,7 +57,7 @@ struct Expander {
   std::vector<uint32_t> stamp;
   uint32_t pass = 0;
   std::vector<uint32_t> stack;
-  std::vector<std::string> pending;         // waiting to be expanded
+  std::vector<std::string> pending; // waiting to be expanded
   // 'expandmode' 2: how many clauses each set of universal literals has
   // blocked, by a hash of the assignment.
   std::unordered_map<uint64_t, uint32_t> blocked_count;
@@ -85,6 +85,27 @@ struct Expander {
   std::unordered_map<std::string, Var> input_copies;
   Var original_vars = 0;
   int64_t considered = 0;
+
+  // Proof ('prove_copy').  For a gate or input whose value changes under
+  // the assignment being expanded, with code c: the ids of the clauses
+  // (S, -v, c) and (S, v, -c), 0 if the clause is not needed (it would
+  // contain a true constant), where S are literals the assignment makes
+  // false, kept in 'support'.
+  struct Equivalence {
+    uint64_t forward = 0, backward = 0;
+    uint32_t begin = 0, end = 0;
+  };
+  std::vector<Equivalence> equivalence; // per original gate
+  std::unordered_map<Var, Equivalence> input_equivalence;
+  std::vector<Lit> support;
+  std::vector<uint8_t> support_mark; // per universal variable
+  std::vector<uint64_t> temporary;   // clauses of the current expansion
+  // Per variable added by expansion: the id of the first clause of its
+  // definition as the proof keeps it (the others follow), 0 for a copy of
+  // an input.
+  std::vector<uint64_t> definition;
+  std::vector<uint32_t> codes; // of the inputs of the gate being copied
+  bool fresh = false;          // 'expansion_gate' made a new variable
 };
 
 } // namespace miniqu

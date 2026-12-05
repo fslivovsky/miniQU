@@ -126,6 +126,42 @@ variables exchanged (so reduction removes existential literals).
 A derived constraint without literals ends the proof: the empty clause means
 that the formula is false, and the empty term means that it is true.
 
+### Extension
+
+    x <var> <base> <lit> ... <lit> 0
+
+introduces a new existential variable `<var>`: the copy of `<base>` under the
+assignment that makes the literals true. `<var>` must not be a variable or
+gate of the QCIR file or an earlier extension variable; `<base>` is an
+existential variable of the file, a gate, or an earlier extension variable;
+the literals are over universal variables of the file, at most one per
+variable. miniQU writes these steps for the copies of gates and variables
+that lazy expansion (`--expand`) adds.
+
+An extension variable occurs only in clauses. It depends on the universal
+variables `<base>` depends on, except those of the literals. (For a chain of
+copies: on the variables the gate or variable of the file at its end depends
+on, except those of the literals of all steps on the way.)
+
+Its clauses are given by original steps with `<var>` as the gate: for the
+step `x v b l_1 ... l_k` the clauses are
+
+    (-l_1, ..., -l_k, -b, v)   and   (-l_1, ..., -l_k, b, -v)
+
+and, as for gates, an original clause is valid if it contains all literals of
+one of them. There is no other rule for extension variables: the clauses that
+define a copy by the copies of its inputs are derived by resolution from
+these, and reduction then removes the literals `-l_i`, since no copy depends
+on their variables.
+
+Why this is sound: in the argument above, the value of `b` in a play is a
+function of the values of the universal variables `b` depends on. Give `v`,
+in every play, the value `b` has in the play in which the variables of
+`l_1, ..., l_k` are changed so that the literals are true. In a play where
+they are true already, that is the value of `b`, so both clauses hold; and
+the value of `v` does not change when a variable of the literals changes, or
+one that `b` does not depend on.
+
 ### Deletion
 
     d <id> ... <id> 0
@@ -143,16 +179,17 @@ and
     o <id> <c|t> <gate> <lits> 0     is   'o' <id> <type> <gate> <lits> 0
     <id> <c|t> <lits> 0 <ids> 0      is   'a' <id> <type> <lits> 0 <ids> 0
     d <ids> 0                        is   'd' <ids> 0
+    x <var> <base> <lits> 0          is   'x' <var> <base> <lits> 0
 
-with `'o'`, `'a'`, `'d'` single bytes and `<type>` the number `0` for a clause
+with `'o'`, `'a'`, `'d'`, `'x'` single bytes and `<type>` the number `0` for a clause
 and `1` for a term.
 
 ## Tools
 
 - `tests/qlrup_check.py FORMULA.qcir PROOF` is a simple reference checker.
 - [qu-check](https://github.com/fslivovsky/qu-check) is a checker written and
-  verified in Lean.
-- `tools/qlrup-trim.cc` removes the steps that are not needed to derive the
+  verified in Lean. It does not know extension steps yet.
+- `tools/qlrup-trim.cc` (no extension steps yet either) removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
   constraint (`qlrup-trim [--binary|--text] [--renumber] INPUT OUTPUT`).
 

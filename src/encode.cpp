@@ -176,7 +176,8 @@ public:
       for (int literal : circuit.inputs (p))
         inputs.push_back (lit_for (literal, Kind::Clause));
       solver.expansion_gate (gate_var (p, Quant::Exists),
-                             circuit.gate (p).type == GateType::And, inputs);
+                             circuit.gate (p).type == GateType::And,
+                             inputs);
     }
     solver.expansion_output (lit_for (circuit.output (), Kind::Clause));
   }

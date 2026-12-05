@@ -237,6 +237,14 @@ def _text_step(toks):
         if pos != len(toks):
             raise Fail('trailing tokens after final 0')
         return ('o', cid, t, gate, lits)
+    if toks[0] == 'x':
+        if len(toks) < 4:
+            raise Fail('truncated extension step')
+        v, base = int(toks[1]), int(toks[2])
+        lits, pos = _ints_to_zero(toks, 3)
+        if pos != len(toks):
+            raise Fail('trailing tokens after final 0')
+        return ('x', v, base, lits)
     if toks[0] == 'd':
         ids, pos = _ints_to_zero(toks, 1)
         if pos != len(toks):
@@ -330,6 +338,10 @@ def parse_binary(data):
                 yield where, ('a', cid, t, lits, r.nums())
             elif tag == ord('d'):
                 yield where, ('d', r.nums())
+            elif tag == ord('x'):
+                v = r.num()
+                base = r.num()
+                yield where, ('x', v, base, r.lits())
             else:
                 raise Fail('unknown step tag byte %d' % tag)
         except Fail as e:
@@ -344,13 +356,22 @@ class Checker:
     def __init__(self, formula):
         self.f = formula
         self.cons = {}           # id -> (type, frozenset of literals)
-        self.stats = {'o': 0, 'a': 0, 'd': 0}
+        self.stats = {'o': 0, 'a': 0, 'd': 0, 'x': 0}
+        # Extension variables: v -> (base, literals of the assignment,
+        # root, excluded).  v is the copy of 'base' under the assignment;
+        # 'root' is the variable or gate of the formula at the end of the
+        # chain of bases, and v depends on the universal variables root
+        # depends on that are not in 'excluded' (the variables assigned
+        # along the chain).
+        self.ext = {}
 
-    def check_lits(self, lits):
+    def check_lits(self, lits, t='c'):
         for l in lits:
-            if l == 0 or abs(l) > self.f.nvars:
-                raise Fail('literal %d out of range (variables are 1..%d)'
-                           % (l, self.f.nvars))
+            if l == 0 or (abs(l) > self.f.nvars and
+                          (t != 'c' or abs(l) not in self.ext)):
+                raise Fail('literal %d is not a variable of the formula%s'
+                           % (l, ' or an extension variable'
+                              if t == 'c' else ''))
             if -l in lits:
                 raise Fail('complementary literals %d and %d' % (l, -l))
         return set(lits)
@@ -364,8 +385,17 @@ class Checker:
     def original(self, cid, t, gate, lits):
         f = self.f
         self.check_new_id(cid)
-        C = self.check_lits(lits)
-        if gate == 0:
+        C = self.check_lits(lits, t)
+        if gate in self.ext:
+            if t != 'c':
+                raise Fail('id %d: extension variable %d has no terms'
+                           % (cid, gate))
+            base, nu = self.ext[gate][:2]
+            neg = {-l for l in nu}
+            if not (neg | {-base, gate} <= C or neg | {base, -gate} <= C):
+                raise Fail('id %d: clause does not follow from extension '
+                           'variable %d' % (cid, gate))
+        elif gate == 0:
             if f.output not in C:
                 raise Fail('id %d: %s does not contain the output literal %d'
                            % (cid, 'clause' if t == 'c' else 'term', f.output))
@@ -390,13 +420,43 @@ class Checker:
         out = set(R)
         for u in R:
             v = abs(u)
-            if removable(v) and -u not in R and not any(f.depends(b, v) for b in bvars):
+            if removable(v) and -u not in R and not any(self.depends(b, v) for b in bvars):
                 out.discard(u)
         return out
 
+    def depends(self, b, v):
+        if b in self.ext:
+            root, excluded = self.ext[b][2:]
+            return v not in excluded and self.f.depends(root, v)
+        return self.f.depends(b, v)
+
+    def extension(self, v, base, lits):
+        """x v base lits: the new existential variable v is the copy of the
+        existential variable or gate base under the assignment that makes
+        the universal literals lits true."""
+        f = self.f
+        if v <= f.nvars or v in self.ext:
+            raise Fail('extension variable %d is already a variable' % v)
+        if base in self.ext:
+            root, excluded = self.ext[base][2:]
+        elif 1 <= base <= f.nvars and not f.orig_universal(base):
+            root, excluded = base, frozenset()
+        else:
+            raise Fail('extension variable %d: base %d is not an existential '
+                       'variable or a gate' % (v, base))
+        for l in lits:
+            if not f.orig_universal(abs(l)):
+                raise Fail('extension variable %d: %d is not a universal '
+                           'variable' % (v, abs(l)))
+            if -l in lits:
+                raise Fail('extension variable %d: complementary literals '
+                           '%d and %d' % (v, l, -l))
+        self.ext[v] = (base, frozenset(lits), root,
+                       excluded | {abs(l) for l in lits})
+
     def derived(self, cid, t, lits, ants):
         self.check_new_id(cid)
-        C = self.check_lits(lits)
+        C = self.check_lits(lits, t)
         if not ants:
             raise Fail('id %d: no antecedents' % cid)
         for a in ants:
@@ -454,6 +514,9 @@ class Checker:
                     self.derived(*step[1:])
                     if not step[3]:
                         return 'TRUE' if step[2] == 't' else 'FALSE'
+                elif step[0] == 'x':
+                    self.stats['x'] += 1
+                    self.extension(*step[1:])
                 else:
                     self.stats['d'] += 1
                     self.delete(step[1])
@@ -491,8 +554,9 @@ def main(argv):
         print('s VERIFIED %s' % verdict)
         code = 0
     if stats and chk is not None:
-        sys.stderr.write('original %d derived %d deleted %d\n'
-                         % (chk.stats['o'], chk.stats['a'], chk.stats['d']))
+        sys.stderr.write('original %d derived %d deleted %d extension %d\n'
+                         % (chk.stats['o'], chk.stats['a'], chk.stats['d'],
+                            chk.stats['x']))
     return code
 
 

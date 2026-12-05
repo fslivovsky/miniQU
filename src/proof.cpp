@@ -66,6 +66,14 @@ void Proof::delete_constraint (uint64_t id, Kind kind,
     tracer->delete_constraint (id, kind, lits);
 }
 
+void Proof::add_extension (Var v, Var base, std::span<const Lit> ls) {
+  translate (ls);
+  const int number = internal->prefix.vars[v].proof;
+  const int base_number = internal->prefix.vars[base].proof;
+  for (const auto &tracer : tracers)
+    tracer->add_extension (number, base_number, lits);
+}
+
 void Proof::delete_constraint (const Constraint &c) {
   delete_constraint (c.id (), c.kind (), c.lits ());
 }

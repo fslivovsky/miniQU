@@ -43,11 +43,13 @@
 // variables left of it have the assigned values, which depends on the
 // ones among them that are not assigned.
 //
-// Restrictions of this version: mode 0 with cones, no proof and no
-// internal checker; elimination is off while expansion is on (it would
-// have to keep every variable a later copy may refer to).
+// Restrictions of this version: mode 0 with cones, no internal checker
+// and no proof with 'expandmode' 1 (for the proof steps see the end of
+// this file); elimination is off while expansion is on (it would have to
+// keep every variable a later copy may refer to).
 
 #include "internal.hpp"
+#include "proof.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -58,8 +60,10 @@ void Internal::init_expand () {
   Expander &e = expander;
   if (!opts.expand || e.universals.empty () || e.output == lit_undef)
     return;
-  if (opts.mode != 0 || !prefix.has_cones () || proof)
+  if (opts.mode != 0 || !prefix.has_cones ())
     return;
+  if (proof && opts.expandmode == 1)
+    fatal ("Proofs are not available with --expandmode=1.");
   const Var vars = prefix.size ();
   e.original_vars = vars;
   e.gate_of.assign (vars, 0);
@@ -119,9 +123,12 @@ void Internal::init_expand () {
   e.stamp.assign (e.gates.size (), 0);
   e.assigned.assign (e.universals.size (), 2);
   e.original_order = e.order.size ();
+  e.equivalence.assign (e.gates.size (), {});
+  e.support_mark.assign (e.universals.size (), 0);
   e.ready = true;
-  VERBOSE (1, "expansion of %zu universal variables, %zu of %zu gates "
-              "depend on them",
+  VERBOSE (1,
+           "expansion of %zu universal variables, %zu of %zu gates "
+           "depend on them",
            e.universals.size (), e.order.size (), e.gates.size ());
 }
 
@@ -245,15 +252,20 @@ bool Internal::expanding () const {
   if (opts.expandmode != 1)
     return !expander.pending.empty ();
   const size_t waiting = expander.queue.size ();
-  return waiting && (!decision_level () ||
-                     waiting >= (size_t) opts.expandbatch);
+  return waiting &&
+         (!decision_level () || waiting >= (size_t) opts.expandbatch);
 }
 
 // A clause of at least two literals over existing variables, at the root.
-void Internal::add_expansion_clause (std::vector<Lit> &lits) {
+void Internal::add_expansion_clause (std::vector<Lit> &lits,
+                                     uint64_t premise) {
   assert (lits.size () > 1);
+  assert (!proof || premise);
   order_root_watches (Kind::Clause, lits);
-  const Ref ref = new_constraint (next_id++, Kind::Clause, lits, false, 0);
+  const uint64_t id = next_id++;
+  if (proof)
+    proof->add_derived (id, Kind::Clause, lits, {&premise, 1});
+  const Ref ref = new_constraint (id, Kind::Clause, lits, false, 0);
   rewind_root_propagation (ref);
   stats.expandclauses++;
 }
@@ -264,7 +276,8 @@ uint32_t Internal::expansion_gate (bool conjunction,
   Expander &e = expander;
   const uint32_t absorbing = conjunction ? 0 : 1, neutral = 1 - absorbing;
   std::sort (inputs.begin (), inputs.end ());
-  inputs.erase (std::unique (inputs.begin (), inputs.end ()), inputs.end ());
+  inputs.erase (std::unique (inputs.begin (), inputs.end ()),
+                inputs.end ());
   size_t kept = 0;
   for (size_t i = 0; i < inputs.size (); i++) {
     const uint32_t c = inputs[i];
@@ -318,8 +331,8 @@ uint32_t Internal::expansion_gate (bool conjunction,
   e.extra.erase (std::unique (e.extra.begin (), e.extra.end ()),
                  e.extra.end ());
   std::erase_if (e.extra, [bound] (Var u) { return u < bound; });
-  const Var v = add_var (Quant::Exists, false,
-                         static_cast<int> (prefix.size ()) + 1);
+  const Var v =
+      add_var (Quant::Exists, false, static_cast<int> (prefix.size ()) + 1);
   prefix.set_dependencies (v, bound, e.extra);
   size_watches ();
   it->second = v;
@@ -328,6 +341,8 @@ uint32_t Internal::expansion_gate (bool conjunction,
   // it depends on a universal variable that expansion assigns.
   e.creator.push_back (e.current);
   e.origin.emplace_back ();
+  e.definition.push_back (0);
+  e.fresh = true;
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (static_cast<uint32_t> (e.gates.size () + 1));
   e.universal_of.push_back (-1);
@@ -343,21 +358,32 @@ uint32_t Internal::expansion_gate (bool conjunction,
   e.touched.push_back (0);
   if (dependent)
     e.order.push_back (static_cast<uint32_t> (e.gates.size () - 1));
+  // With a proof the clauses wait for their derivation ('prove_copy').
+  if (!proof)
+    add_copy_clauses (v, 0);
+  return 2 + mk_lit (v).x;
+}
+
+// The clauses that define the copy 'v' by its inputs.  and: (-v, c) for
+// every input, (v, -c, ...); or: the dual.  With a proof they are derived
+// from the clauses the proof keeps for the definition, 'definition' and
+// the ids after it in this order.
+void Internal::add_copy_clauses (Var v, uint64_t definition) {
+  Expander &e = expander;
+  const ExpandGate gate = e.gates[e.gate_of[v] - 1];
   const Lit out = mk_lit (v);
-  // and: (-out, c) for every input, (out, -c, ...); or: the dual.
   std::vector<Lit> &clause = e.clause;
-  for (const uint32_t c : inputs) {
-    const Lit l{c - 2};
-    clause = {conjunction ? ~out : out, conjunction ? l : ~l};
-    add_expansion_clause (clause);
+  for (uint32_t i = 0; i < gate.size; i++) {
+    const Lit l = e.inputs[gate.offset + i];
+    clause = {gate.conjunction ? ~out : out, gate.conjunction ? l : ~l};
+    add_expansion_clause (clause, definition ? definition + i : 0);
   }
-  clause = {conjunction ? out : ~out};
-  for (const uint32_t c : inputs) {
-    const Lit l{c - 2};
-    clause.push_back (conjunction ? ~l : l);
+  clause = {gate.conjunction ? out : ~out};
+  for (uint32_t i = 0; i < gate.size; i++) {
+    const Lit l = e.inputs[gate.offset + i];
+    clause.push_back (gate.conjunction ? ~l : l);
   }
-  add_expansion_clause (clause);
-  return 2 + out.x;
+  add_expansion_clause (clause, definition ? definition + gate.size : 0);
 }
 
 // The existential input (or copy of one) of the literal 'l' under an
@@ -388,7 +414,8 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
   if (!changed)
     return 2 + l.x;
   std::string key = std::to_string (input) + ':' + merged;
-  const auto [it, fresh] = e.input_copies.try_emplace (std::move (key), no_var);
+  const auto [it, fresh] =
+      e.input_copies.try_emplace (std::move (key), no_var);
   if (!fresh)
     return 2 + mk_lit (it->second, sign (l)).x;
   // It depends on everything below the first assigned universal variable
@@ -401,13 +428,22 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
     if (merged[i] == 2)
       e.extra.push_back (e.universals[i]);
   const bool dependent = first > 0 || !e.extra.empty ();
-  const Var c = add_var (Quant::Exists, true,
-                         static_cast<int> (prefix.size ()) + 1);
+  const Var c =
+      add_var (Quant::Exists, true, static_cast<int> (prefix.size ()) + 1);
   prefix.set_dependencies (c, e.universals[first], e.extra);
   size_watches ();
   it->second = c;
   stats.expandvars++;
+  if (proof) {
+    std::vector<Lit> &lits = e.clause;
+    lits.clear ();
+    for (size_t i = 0; i < left; i++)
+      if (merged[i] != 2)
+        lits.push_back (mk_lit (e.universals[i], merged[i] == 0));
+    proof->add_extension (c, input, lits);
+  }
   e.creator.push_back (e.current);
+  e.definition.push_back (0);
   e.origin.push_back ({input, std::move (merged)});
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (0);
@@ -425,11 +461,8 @@ Ref Internal::expand () {
   Expander &e = expander;
   assert (!decision_level () && propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
-  for (const std::string &assignment : e.pending) {
-    if (status != Status::Unknown)
-      break;
-    if (!e.expanded.insert (assignment).second)
-      continue;
+  std::vector<uint64_t> premises;
+  const auto expand_one = [&] (const std::string &assignment) {
     stats.expansions++;
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
@@ -465,35 +498,74 @@ Ref Internal::expand () {
         e.scratch.push_back (c);
       }
       e.touched[g] = touched;
-      if (touched)
-        e.value[g] = expansion_gate (gate.conjunction, e.scratch);
+      if (!touched)
+        continue;
+      if (proof)
+        e.codes = e.scratch;
+      e.fresh = false;
+      e.value[g] = expansion_gate (gate.conjunction, e.scratch);
+      if (proof)
+        prove_copy (g, assignment, e.value[g], e.fresh);
     }
     const uint32_t out = code (e.output);
-    for (size_t k = 0; k < e.original_order; k++)
-      e.touched[e.order[k]] = 0;
     if (out == 1 || out == 2 + e.output.x)
-      continue; // holds anyway, or does not depend on the assignment
+      return; // holds anyway, or does not depend on the assignment
+    // With a proof: the output clause and what the output is under the
+    // assignment give the clause of its copy, and reduction removes the
+    // literals of the assignment.
+    if (proof) {
+      const Expander::Equivalence q =
+          prove_input (e.output, out, assignment);
+      premises = {expansion_axiom (no_var, {&e.output, 1})};
+      if (q.forward)
+        premises.push_back (q.forward);
+    }
+    const auto empty = [&] {
+      const uint64_t id = next_id++;
+      if (proof)
+        proof->add_derived (id, Kind::Clause, {}, premises);
+      found_empty (Kind::Clause);
+    };
     if (out == 0) {
       // The formula is false whatever the existential player does.
-      next_id++;
-      found_empty (Kind::Clause);
-      break;
+      empty ();
+      return;
     }
     const Lit unit{out - 2};
     if (val (unit) > 0)
-      continue; // asserted before
+      return; // asserted before
     // With open universal variables the copy of the output can be one of
     // them: the formula is false then too.
     std::vector<Lit> &clause = e.clause;
     clause = {unit};
     prefix.qreduce (clause, Kind::Clause);
     if (clause.empty ()) {
-      next_id++;
-      found_empty (Kind::Clause);
-      break;
+      empty ();
+      return;
     }
     stats.expandunits++;
-    simplifier.units.push_back ({next_id++, Kind::Clause, unit});
+    const uint64_t id = next_id++;
+    if (proof)
+      proof->add_derived (id, Kind::Clause, {&unit, 1}, premises);
+    simplifier.units.push_back ({id, Kind::Clause, unit});
+  };
+  for (const std::string &assignment : e.pending) {
+    if (status != Status::Unknown)
+      break;
+    if (!e.expanded.insert (assignment).second)
+      continue;
+    expand_one (assignment);
+    for (size_t k = 0; k < e.original_order; k++)
+      e.touched[e.order[k]] = 0;
+    // The clauses that relate the circuit to its copy were only needed
+    // for the derivations.
+    if (proof) {
+      for (const uint64_t id : e.temporary)
+        proof->delete_constraint (id, Kind::Clause, {});
+      e.temporary.clear ();
+      e.support.clear ();
+      e.input_equivalence.clear ();
+    }
   }
   e.pending.clear ();
   if (status != Status::Unknown) {
@@ -555,9 +627,9 @@ uint32_t Internal::fanin_copy (Lit l) {
     if (!ready)
       continue;
     e.stack.pop_back ();
-    const uint32_t value = changed
-                               ? expansion_gate (gate.conjunction, e.scratch)
-                               : 2 + mk_lit (gate.out).x;
+    const uint32_t value =
+        changed ? expansion_gate (gate.conjunction, e.scratch)
+                : 2 + mk_lit (gate.out).x;
     e.value[g] = value;
     e.stamp[g] = e.pass;
   }
@@ -639,6 +711,332 @@ Ref Internal::expand_clauses () {
     return Ref::none;
   }
   return add_root_units ();
+}
+
+// Proofs (doc/proof-format.md, "Extension").
+//
+// The one new rule is the extension step  x v b nu : a new existential
+// variable v that is the copy of the existential variable or gate b under
+// the assignment nu of universal variables.  It depends on the universal
+// variables b depends on that nu does not assign, and its clauses are
+// (not nu, -b, v) and (not nu, b, -v).  Everything else is resolution and
+// reduction.
+//
+// While the circuit is copied under an assignment, every gate g whose
+// value changes gets the two clauses (S, -g, c) and (S, g, -c) for its
+// code c (one of them if c is a constant), where S are literals the
+// assignment makes false ('Expander::Equivalence').  They follow from the
+// clauses of g and those of its inputs.  For a new copy v of g:
+//
+//   - the step  x v g nu*,  with nu* the assigned variables g depends on
+//     and, with any value, the open ones g depends on and v does not (so
+//     that the checker's dependencies of v are not more than the
+//     solver's, which come from the inputs that are left);
+//   - the clauses that define v by its inputs: from the clauses of the
+//     step, those of g and those of the inputs, a clause of the
+//     definition together with literals of 'not nu*' and S, which
+//     reduction removes because no copy depends on their variables;
+//   - then (S, -g, v) and (S, g, -v) from the definition, as for a copy
+//     that existed before.
+//
+// The proof keeps the clauses of the definition under ids of its own:
+// the solver may simplify or delete its clauses, and a later expansion
+// that arrives at the same copy needs them.  The clauses that relate
+// gates to codes are deleted at the end of the expansion.
+
+uint64_t Internal::expansion_step (std::span<const Lit> lits,
+                                   std::span<const uint64_t> premises,
+                                   bool keep) {
+  const uint64_t id = next_id++;
+  proof->add_derived (id, Kind::Clause, lits, premises);
+  if (!keep)
+    expander.temporary.push_back (id);
+  return id;
+}
+
+// A clause of the gate or extension variable 'gate', of the output if it
+// is 'no_var'.
+uint64_t Internal::expansion_axiom (Var gate, std::span<const Lit> lits) {
+  const uint64_t id = next_id++;
+  proof->add_original (id, Kind::Clause,
+                       gate == no_var ? 0 : prefix.vars[gate].proof, lits);
+  expander.temporary.push_back (id);
+  return id;
+}
+
+// For the literal 'm' with code 'code' under the assignment: the clauses
+// (S, -m, code) as 'forward' and (S, m, -code) as 'backward'.  Both are 0
+// for a literal that is its own code, and for an assigned universal
+// literal, whose false literal is S.
+Expander::Equivalence
+Internal::prove_input (Lit m, uint32_t code,
+                       const std::string &assignment) {
+  Expander &e = expander;
+  Expander::Equivalence r;
+  if (code == 2 + m.x)
+    return r;
+  const Var w = var (m);
+  if (const int32_t u = e.universal_of[w]; u >= 0) {
+    r.begin = static_cast<uint32_t> (e.support.size ());
+    e.support.push_back (mk_lit (w, assignment[(size_t) u] != 0));
+    r.end = r.begin + 1;
+    return r;
+  }
+  if (const uint32_t g = e.gate_of[w])
+    r = e.equivalence[g - 1];
+  else {
+    // An input and its copy: the clauses of the extension step.
+    const auto [it, fresh] = e.input_equivalence.try_emplace (w);
+    if (fresh) {
+      const Var c = var (Lit{code - 2});
+      const std::string &made = e.origin[c - e.original_vars].assignment;
+      Expander::Equivalence &q = it->second;
+      q.begin = static_cast<uint32_t> (e.support.size ());
+      for (size_t i = 0; i < made.size (); i++)
+        if (made[i] != 2)
+          e.support.push_back (mk_lit (e.universals[i], made[i] != 0));
+      q.end = static_cast<uint32_t> (e.support.size ());
+      std::vector<Lit> clause (e.support.begin () + q.begin,
+                               e.support.end ());
+      clause.push_back (mk_lit (w, true));
+      clause.push_back (mk_lit (c));
+      q.forward = expansion_axiom (c, clause);
+      clause.end ()[-2] = mk_lit (w);
+      clause.end ()[-1] = mk_lit (c, true);
+      q.backward = expansion_axiom (c, clause);
+    }
+    r = it->second;
+  }
+  if (sign (m))
+    std::swap (r.forward, r.backward);
+  return r;
+}
+
+// The gate 'g' has the code 'value' under the assignment, 'e.codes' are
+// the codes of its inputs, and 'fresh' says that the code is a copy made
+// for this gate.  An or gate is the negation of the conjunction of its
+// negated inputs, so only conjunctions G = and (m_1, ..., m_k) are
+// treated, with the clauses (-G, m_i) and (G, -m_1, ..., -m_k).
+void Internal::prove_copy (uint32_t g, const std::string &assignment,
+                           uint32_t value, bool fresh) {
+  Expander &e = expander;
+  const ExpandGate gate = e.gates[g];
+  const bool flip = !gate.conjunction;
+  const Lit G = mk_lit (gate.out, flip);
+  const size_t k = gate.size;
+  const uint32_t n = flip ? value ^ 1 : value; // the code of G
+  std::vector<Lit> m (k);
+  std::vector<uint32_t> c (k);
+  std::vector<Expander::Equivalence> q (k);
+  for (size_t i = 0; i < k; i++) {
+    const Lit l = e.inputs[gate.offset + i];
+    m[i] = flip ? ~l : l;
+    c[i] = flip ? e.codes[i] ^ 1 : e.codes[i];
+    q[i] = prove_input (m[i], c[i], assignment);
+  }
+  std::vector<Lit> clause;
+  std::vector<uint64_t> premises;
+  // The clauses of the gate, when they are needed.
+  std::vector<uint64_t> narrow (k, 0);
+  uint64_t wide_id = 0;
+  const auto binary = [&] (size_t i) {
+    if (!narrow[i]) {
+      const Lit lits[2] = {~G, m[i]};
+      narrow[i] = expansion_axiom (gate.out, lits);
+    }
+    return narrow[i];
+  };
+  const auto wide = [&] {
+    if (!wide_id) {
+      clause = {G};
+      for (size_t i = 0; i < k; i++)
+        clause.push_back (~m[i]);
+      std::sort (clause.begin (), clause.end ());
+      clause.erase (std::unique (clause.begin (), clause.end ()),
+                    clause.end ());
+      wide_id = expansion_axiom (gate.out, clause);
+    }
+    return wide_id;
+  };
+  // S of the result: the union of that of the inputs used.
+  Expander::Equivalence result;
+  result.begin = static_cast<uint32_t> (e.support.size ());
+  const auto add_support = [&] (const Expander::Equivalence &x) {
+    for (uint32_t j = x.begin; j < x.end; j++) {
+      const Lit s = e.support[j];
+      uint8_t &mark = e.support_mark[(size_t) e.universal_of[var (s)]];
+      if (mark)
+        continue;
+      mark = 1;
+      e.support.push_back (s);
+    }
+  };
+  const auto close_support = [&] {
+    result.end = static_cast<uint32_t> (e.support.size ());
+    for (uint32_t j = result.begin; j < result.end; j++)
+      e.support_mark[(size_t) e.universal_of[var (e.support[j])]] = 0;
+  };
+  // S and the given literals, derived from 'premises'.
+  const auto derive = [&] (std::initializer_list<Lit> lits) {
+    if (premises.size () == 1)
+      return premises[0];
+    clause.assign (e.support.begin () + result.begin,
+                   e.support.begin () + result.end);
+    clause.insert (clause.end (), lits);
+    return expansion_step (clause, premises, false);
+  };
+  if (n == 0) {
+    size_t a = 0;
+    while (a < k && c[a] != 0)
+      a++;
+    if (a < k) {
+      // A false input.
+      add_support (q[a]);
+      close_support ();
+      premises = {binary (a)};
+      if (q[a].forward)
+        premises.push_back (q[a].forward);
+    } else {
+      // Two inputs with complementary codes.
+      std::vector<size_t> index (k);
+      for (size_t i = 0; i < k; i++)
+        index[i] = i;
+      std::sort (index.begin (), index.end (),
+                 [&] (size_t x, size_t y) { return c[x] < c[y]; });
+      size_t b = 0;
+      for (size_t i = 1; i < k; i++)
+        if (c[index[i]] >= 2 && c[index[i]] == (c[index[i - 1]] ^ 1))
+          a = index[i - 1], b = index[i];
+      assert (a < k);
+      add_support (q[a]);
+      add_support (q[b]);
+      close_support ();
+      premises = {binary (a)};
+      if (q[a].forward)
+        premises.push_back (q[a].forward);
+      if (q[b].forward)
+        premises.push_back (q[b].forward);
+      premises.push_back (binary (b));
+    }
+    result.forward = derive ({~G});
+  } else {
+    for (size_t i = 0; i < k; i++)
+      add_support (q[i]);
+    close_support ();
+    // Resolving the wide clause with what is known of every input.
+    const auto from_wide = [&] {
+      premises = {wide ()};
+      for (size_t i = 0; i < k; i++)
+        if (q[i].backward)
+          premises.push_back (q[i].backward);
+    };
+    if (n == 1) {
+      from_wide ();
+      result.backward = derive ({G});
+    } else {
+      const Lit V{n - 2};
+      size_t a = k;
+      bool single = true;
+      for (size_t i = 0; i < k; i++)
+        if (c[i] >= 2) {
+          if (a == k)
+            a = i;
+          else
+            single &= c[i] == c[a];
+        }
+      assert (a < k);
+      if (single) {
+        // The gate is one of its inputs.
+        assert (c[a] == n);
+        premises = {binary (a)};
+        if (q[a].forward)
+          premises.push_back (q[a].forward);
+        result.forward = derive ({~G, V});
+        from_wide ();
+        result.backward = derive ({G, ~V});
+      } else {
+        const Var v = var (V);
+        const ExpandGate copy = e.gates[e.gate_of[v] - 1];
+        const size_t inputs = copy.size;
+        // The inputs D_j of the copy in the same form, and for each an
+        // input of the gate with that code.
+        std::vector<Lit> D (inputs);
+        std::vector<size_t> pick (inputs, k);
+        for (size_t j = 0; j < inputs; j++) {
+          const Lit d = e.inputs[copy.offset + j];
+          D[j] = flip ? ~d : d;
+          for (size_t i = 0; i < k && pick[j] == k; i++)
+            if (c[i] == 2 + D[j].x)
+              pick[j] = i;
+          assert (pick[j] < k);
+        }
+        uint64_t &definition = e.definition[v - e.original_vars];
+        if (fresh) {
+          const Dependencies dg = prefix.cones[gate.out];
+          const Dependencies dv = prefix.cones[v];
+          const auto depends = [] (const Dependencies &d, Var u) {
+            return u < d.bound ||
+                   std::find (d.extra.begin (), d.extra.end (), u) !=
+                       d.extra.end ();
+          };
+          std::vector<Lit> nu;
+          for (size_t i = 0; i < e.universals.size (); i++) {
+            const Var u = e.universals[i];
+            if (!depends (dg, u))
+              continue;
+            if (assignment[i] != 2)
+              nu.push_back (mk_lit (u, assignment[i] == 0));
+            else if (!depends (dv, u))
+              nu.push_back (mk_lit (u, true));
+          }
+          proof->add_extension (v, gate.out, nu);
+          for (Lit &l : nu)
+            l = ~l;
+          nu.push_back (~V);
+          nu.push_back (G);
+          const uint64_t down = expansion_axiom (v, nu); // V implies G
+          nu.end ()[-2] = V;
+          nu.end ()[-1] = ~G;
+          const uint64_t up = expansion_axiom (v, nu);
+          for (size_t j = 0; j < inputs; j++)
+            binary (pick[j]);
+          wide ();
+          definition = next_id;
+          for (size_t j = 0; j < inputs; j++) {
+            premises = {down, binary (pick[j])};
+            if (q[pick[j]].forward)
+              premises.push_back (q[pick[j]].forward);
+            const Lit lits[2] = {~V, D[j]};
+            expansion_step (lits, premises, true);
+          }
+          premises = {up, wide ()};
+          for (size_t i = 0; i < k; i++)
+            if (q[i].backward)
+              premises.push_back (q[i].backward);
+          std::vector<Lit> lits = {V};
+          for (size_t j = 0; j < inputs; j++)
+            lits.push_back (~D[j]);
+          expansion_step (lits, premises, true);
+          add_copy_clauses (v, definition);
+        }
+        assert (definition);
+        premises = {definition + inputs};
+        for (size_t j = 0; j < inputs; j++) {
+          if (q[pick[j]].forward)
+            premises.push_back (q[pick[j]].forward);
+          premises.push_back (binary (pick[j]));
+        }
+        result.forward = derive ({~G, V});
+        from_wide ();
+        for (size_t j = 0; j < inputs; j++)
+          premises.push_back (definition + j);
+        result.backward = derive ({G, ~V});
+      }
+    }
+  }
+  if (flip)
+    std::swap (result.forward, result.backward);
+  e.equivalence[g] = result;
 }
 
 } // namespace miniqu

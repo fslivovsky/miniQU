@@ -29,6 +29,8 @@ public:
                     std::span<const uint64_t> chain) override;
   void delete_constraint (uint64_t id, Kind,
                           std::span<const int> lits) override;
+  void add_extension (int var, int base,
+                      std::span<const int> lits) override;
   // Not expressible in QLRUP: a fatal error.
   void add_model_cube (uint64_t id, std::span<const int> lits) override;
   void flush () override;

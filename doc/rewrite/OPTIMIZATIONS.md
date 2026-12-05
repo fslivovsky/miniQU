@@ -268,3 +268,38 @@ more than one universal block. When to expand: every new assignment is
 right for these families and would be wrong where there are thousands of
 universal variables. The SAT side of the solver: on the eagerly expanded
 `ex` formulas CaDiCaL needs 5 to 30 times less time than miniQU.
+
+### 3.2 Proofs of expansion by independent extension
+
+Done for `--expandmode` 0, 2 and 3. One new proof step, `x v b nu`
+(`doc/proof-format.md`, "Extension"): the new existential variable `v` is
+the copy of the variable or gate `b` under the assignment `nu` of universal
+variables, depends on what `b` depends on without the variables of `nu`, and
+comes with the clauses `(not nu, -b, v)` and `(not nu, b, -v)`. Nothing else
+is added to the proof system. The clauses that define a copy by its inputs
+are resolvents of these with the clauses of the gate, and reduction removes
+`not nu` because copies do not depend on it; the unit of the copied output
+is derived the same way from the output clause. Copies of existential
+inputs are the same step with an input as `b`, which ordinary extension by
+definition could not express.
+
+The solver's dependencies of a copy come from the inputs the copy still
+has, and can be fewer than those of the gate without `nu`. The step then
+also assigns, with any value, the open variables the gate depends on and
+the copy does not. (Sound: the clauses of the definition are still derived,
+and the relation between gate and copy under `nu` alone follows from them.)
+
+Cost. The clauses relating a gate to its copy carry the literals of `nu`
+the gate depends on, so the proof of one expansion has about (gates that
+change) x (universal variables in their cones) literals. Measured on twelve
+instances that full expansion solves in under 10 s: the search is the same
+with and without a proof, the run takes 1.0 to 2.6 times as long, and the
+binary proof has 1 MB to 680 MB (DW-unsat-09-23-1: 614 expansions, 5 s
+without a proof, 13 s with). `tests/qlrup_check.py` verifies them (tried up
+to 35 MB).
+
+Open: the Lean checker and `qlrup-trim` do not read `x` steps; no proof
+with `--expandmode=1` (the instantiated clause is a resolvent of the
+analysis that has no id); proof size, for which the steps of an expansion
+could be restricted to the gates below new copies.
+

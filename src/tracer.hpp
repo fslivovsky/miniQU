@@ -28,6 +28,13 @@ public:
 
   virtual void delete_constraint (uint64_t id, Kind,
                                   std::span<const int> lits) = 0;
+  // A new existential variable 'var': the copy of the existential
+  // variable or gate 'base' under the assignment that makes the universal
+  // literals 'lits' true (expand.cpp, doc/proof-format.md).
+  virtual void add_extension (int var, int base,
+                              std::span<const int> lits) {
+    (void) var, (void) base, (void) lits;
+  }
 
   // An initial cube taken from a satisfying assignment (4.5); it has no
   // premises and cannot be expressed in QLRUP.

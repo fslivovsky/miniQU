@@ -4,8 +4,8 @@
 #include "arena.hpp"
 #include "constraint.hpp"
 #include "elim.hpp"
-#include "expand.hpp"
 #include "ema.hpp"
+#include "expand.hpp"
 #include "flags.hpp"
 #include "heap.hpp"
 #include "limit.hpp"
@@ -24,10 +24,10 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <span>
 #include <utility>
-#include <deque>
 #include <vector>
 
 namespace miniqu {
@@ -98,7 +98,7 @@ struct Depend {
   VarLists on;
   VarLists watching;
   size_t propagated = 0;
-  int64_t learned = 0; // learnt constraints at the last reset
+  int64_t learned = 0;  // learnt constraints at the last reset
   int64_t recorded = 0; // dependencies at the last reset
 };
 
@@ -290,7 +290,15 @@ struct Internal {
   bool expansion_wanted ();
   bool expanding () const;
   [[nodiscard]] Ref expand ();
-  void add_expansion_clause (std::vector<Lit> &lits);
+  void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0);
+  void add_copy_clauses (Var copy, uint64_t definition);
+  void prove_copy (uint32_t gate, const std::string &assignment,
+                   uint32_t value, bool fresh);
+  Expander::Equivalence prove_input (Lit, uint32_t code,
+                                     const std::string &assignment);
+  uint64_t expansion_step (std::span<const Lit> lits,
+                           std::span<const uint64_t> premises, bool keep);
+  uint64_t expansion_axiom (Var gate, std::span<const Lit> lits);
   uint32_t expansion_gate (bool conjunction, std::vector<uint32_t> &inputs);
   void detach (Ref);
   void found_empty (Kind, std::span<const Lit> move = {});

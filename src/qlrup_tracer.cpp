@@ -93,6 +93,16 @@ void QlrupTracer::delete_constraint (uint64_t id, Kind,
   end_of_step ();
 }
 
+void QlrupTracer::add_extension (int var, int base,
+                                 std::span<const int> lits) {
+  file->put (binary ? "x" : "x ");
+  number (static_cast<uint64_t> (var));
+  number (static_cast<uint64_t> (base));
+  literals (lits);
+  if (!binary)
+    file->put_byte ('\n');
+}
+
 void QlrupTracer::add_model_cube (uint64_t, std::span<const int>) {
   fatal ("Proof logging does not support terms obtained from satisfying "
          "assignments.");
