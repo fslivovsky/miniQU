@@ -374,7 +374,7 @@ uint32_t Internal::fanin_copy (Lit l) {
     c = sign (k) ? e.value[g - 1] ^ 1 : e.value[g - 1];
     return true;
   };
-  uint32_t result;
+  uint32_t result = 0;
   if (known (l, result))
     return result;
   e.stack.assign (1, e.gate_of[var (l)] - 1);
