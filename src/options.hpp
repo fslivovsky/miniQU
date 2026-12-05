@@ -138,6 +138,10 @@ namespace miniqu {
           "lazy expansion of the universal variables (QCIR input of the " \
           "form exists-forall, mode 0 with conedeps, no proof; turns " \
           "elimination off; experimental)") \
+  OPTION (expandmode, 0, 0, 1, \
+          "what expansion instantiates: 0=all universal variables (the " \
+          "values at the conflict, else saved phases), 1=those in the " \
+          "learnt clause before reduction") \
   OPTION (expandint, 1, 1, 1000000000, \
           "consider every n-th clause conflict for expansion") \
   OPTION (expandmax, 1000, 0, 1000000000, \

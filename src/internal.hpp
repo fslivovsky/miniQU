@@ -283,6 +283,8 @@ struct Internal {
   // expand.cpp
   void init_expand ();
   void note_counterexample (Ref conflict);
+  void note_reduced_universals ();
+  bool expansion_wanted ();
   bool expanding () const;
   [[nodiscard]] Ref expand ();
   void add_expansion_clause (std::vector<Lit> &lits);

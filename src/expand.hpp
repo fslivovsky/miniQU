@@ -33,6 +33,12 @@ struct Expander {
   std::vector<uint32_t> order;       // gates that depend on a universal,
                                      // inputs before the gates using them
   std::vector<uint8_t> dependent;    // per gate
+  std::vector<uint8_t> touched;      // per gate: depends on a universal
+                                     // variable of the current assignment
+  // What has been asserted and still depends on a universal variable: the
+  // output and the copies of it.  Each is copied by later expansions.
+  std::vector<Lit> roots;
+  std::vector<Var> extra; // dependencies of the copy being made
   // The value of a gate under the assignment being expanded: 0 false, 1
   // true, otherwise 2 + its literal; negation flips the lowest bit.
   std::vector<uint32_t> value;
@@ -40,7 +46,9 @@ struct Expander {
   std::vector<Lit> clause;
   // Structural hashing of the copies: kind and sorted input codes.
   std::unordered_map<std::string, Var> table;
-  std::unordered_set<std::string> expanded; // assignments, one byte each
+  // Assignments, a byte per universal variable: 0, 1, or 2 if it is not
+  // assigned (partial expansion, 'expandmode' 1).
+  std::unordered_set<std::string> expanded;
   std::string pending;                      // the next one; empty: none
   Var original_vars = 0;
   int64_t considered = 0;

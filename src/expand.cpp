@@ -91,23 +91,31 @@ void Internal::init_expand () {
   for (uint32_t g = 0; g < e.gates.size (); g++)
     visit (g);
   e.value.assign (e.gates.size (), 0);
+  e.touched.assign (e.gates.size (), 0);
+  e.roots = {e.output};
   e.ready = true;
   VERBOSE (1, "expansion of %zu universal variables, %zu of %zu gates "
               "depend on them",
            e.universals.size (), e.order.size (), e.gates.size ());
 }
 
-// Called for every conflict before its analysis.
-void Internal::note_counterexample (Ref conflict) {
+// Whether a conflict may ask for an expansion now.
+bool Internal::expansion_wanted () {
   Expander &e = expander;
   if (!e.ready || !e.pending.empty () || !decision_level ())
-    return;
-  if (deref (arena, conflict).kind () != Kind::Clause)
-    return;
+    return false;
   if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
       (int64_t) e.original_vars * opts.expandmax)
-    return;
-  if (e.considered++ % opts.expandint)
+    return false;
+  return e.considered++ % opts.expandint == 0;
+}
+
+// 'expandmode' 0, for every conflict before its analysis: all universal
+// variables, with the saved phase for those that are not assigned.
+void Internal::note_counterexample (Ref conflict) {
+  Expander &e = expander;
+  if (!e.ready || deref (arena, conflict).kind () != Kind::Clause ||
+      !expansion_wanted ())
     return;
   std::string assignment (e.universals.size (), 0);
   bool any = false;
@@ -120,6 +128,31 @@ void Internal::note_counterexample (Ref conflict) {
   if (!any || e.expanded.count (assignment))
     return;
   e.pending = std::move (assignment);
+}
+
+// 'expandmode' 1, for the clause in 'derived' before its reduction: the
+// universal variables in it are the ones the analysis had to get rid of,
+// and the conflict used no others, so the copy under their values alone
+// has the same conflict without them.  The copy keeps the other universal
+// variables and depends on them.
+void Internal::note_reduced_universals () {
+  Expander &e = expander;
+  if (!e.ready)
+    return;
+  bool any = false;
+  for (const Lit l : derived)
+    if (e.universal_of[var (l)] >= 0) {
+      any = true;
+      break;
+    }
+  if (!any || !expansion_wanted ())
+    return;
+  std::string assignment (e.universals.size (), 2);
+  for (const Lit l : derived)
+    if (const int32_t u = e.universal_of[var (l)]; u >= 0)
+      assignment[(size_t) u] = sign (l); // the literal is false
+  if (!e.expanded.count (assignment))
+    e.pending = std::move (assignment);
 }
 
 bool Internal::expanding () const { return !expander.pending.empty (); }
@@ -165,13 +198,50 @@ uint32_t Internal::expansion_gate (bool conjunction,
   const auto [it, fresh] = e.table.try_emplace (std::move (key), no_var);
   if (!fresh)
     return 2 + mk_lit (it->second).x;
-  // A new existential gate variable that depends on no universal one.
+  // A new existential gate variable.  It depends on what its inputs
+  // depend on: the universal variables among them, and for the others
+  // the secondary variables below their bound and the listed ones.
+  Var bound = 0;
+  bool dependent = false;
+  e.extra.clear ();
+  for (const uint32_t c : inputs) {
+    const Var u = var (Lit{c - 2});
+    if (e.universal_of[u] >= 0) {
+      e.extra.push_back (u);
+      dependent = true;
+      continue;
+    }
+    const Dependencies d = prefix.cones[u];
+    bound = std::max (bound, prefix.vars[u].decision ? u + 1 : d.bound);
+    if (!prefix.vars[u].decision)
+      e.extra.insert (e.extra.end (), d.extra.begin (), d.extra.end ());
+    if (const uint32_t g = e.gate_of[u])
+      dependent |= e.dependent[g - 1] != 0;
+  }
+  std::sort (e.extra.begin (), e.extra.end ());
+  e.extra.erase (std::unique (e.extra.begin (), e.extra.end ()),
+                 e.extra.end ());
+  std::erase_if (e.extra, [bound] (Var u) { return u < bound; });
   const Var v = add_var (Quant::Exists, false,
                          static_cast<int> (prefix.size ()) + 1);
-  prefix.set_dependencies (v, 0, {});
+  prefix.set_dependencies (v, bound, e.extra);
   size_watches ();
   it->second = v;
   stats.expandvars++;
+  // The copy is a gate like the others: a later expansion copies it if
+  // it depends on a universal variable that expansion assigns.
+  e.gate_of.push_back (static_cast<uint32_t> (e.gates.size () + 1));
+  e.universal_of.push_back (-1);
+  e.gates.push_back (ExpandGate{v, conjunction,
+                                static_cast<uint32_t> (e.inputs.size ()),
+                                static_cast<uint32_t> (inputs.size ())});
+  for (const uint32_t c : inputs)
+    e.inputs.push_back (Lit{c - 2});
+  e.dependent.push_back (dependent);
+  e.value.push_back (0);
+  e.touched.push_back (0);
+  if (dependent)
+    e.order.push_back (static_cast<uint32_t> (e.gates.size () - 1));
   const Lit out = mk_lit (v);
   // and: (-out, c) for every input, (out, -c, ...); or: the dual.
   std::vector<Lit> &clause = e.clause;
@@ -200,35 +270,67 @@ Ref Internal::expand () {
   e.pending.clear ();
   e.expanded.insert (assignment);
   stats.expansions++;
+  // The value of a literal under the assignment: a constant for an
+  // assigned universal variable, the copy for a gate that depends on one,
+  // and otherwise the literal itself.
   const auto code = [&] (Lit l) -> uint32_t {
     const Var v = var (l);
     uint32_t c;
-    if (const int32_t u = e.universal_of[v]; u >= 0)
+    if (const int32_t u = e.universal_of[v]; u >= 0) {
+      if (assignment[(size_t) u] == 2)
+        return 2 + l.x;
       c = assignment[(size_t) u] ? 1 : 0;
-    else if (const uint32_t g = e.gate_of[v]; g && e.dependent[g - 1])
+    } else if (const uint32_t g = e.gate_of[v]; g && e.touched[g - 1])
       c = e.value[g - 1];
     else
       return 2 + l.x;
     return sign (l) ? c ^ 1 : c;
   };
-  for (const uint32_t g : e.order) {
-    const ExpandGate &gate = e.gates[g];
+  // Copies made in this pass are appended to 'order'; they do not depend
+  // on an assigned variable, so the pass ends where the list ended.
+  const size_t gates_before = e.order.size ();
+  for (size_t k = 0; k < gates_before; k++) {
+    const uint32_t g = e.order[k];
+    // By value: 'expansion_gate' appends to 'gates' and 'inputs'.
+    const ExpandGate gate = e.gates[g];
+    bool touched = false;
     e.scratch.clear ();
-    for (uint32_t i = 0; i < gate.size; i++)
-      e.scratch.push_back (code (e.inputs[gate.offset + i]));
-    e.value[g] = expansion_gate (gate.conjunction, e.scratch);
+    for (uint32_t i = 0; i < gate.size; i++) {
+      const Lit l = e.inputs[gate.offset + i];
+      const uint32_t c = code (l);
+      touched |= c != 2 + l.x;
+      e.scratch.push_back (c);
+    }
+    e.touched[g] = touched;
+    if (touched)
+      e.value[g] = expansion_gate (gate.conjunction, e.scratch);
   }
-  const uint32_t out = code (e.output);
-  if (out == 1)
-    return Ref::none; // the output holds under this assignment anyway
-  if (out == 0) {
-    // The formula is false whatever the existential player does.
-    next_id++;
-    found_empty (Kind::Clause);
+  const size_t roots_before = e.roots.size ();
+  for (size_t k = 0; k < roots_before && status == Status::Unknown; k++) {
+    const Lit root = e.roots[k];
+    const uint32_t out = code (root);
+    if (out == 1 || out == 2 + root.x)
+      continue; // holds anyway, or does not depend on the assignment
+    if (out == 0) {
+      // The formula is false whatever the existential player does.
+      next_id++;
+      found_empty (Kind::Clause);
+      break;
+    }
+    const Lit unit{out - 2};
+    if (val (unit) > 0)
+      continue; // asserted before
+    stats.expandunits++;
+    simplifier.units.push_back ({next_id++, Kind::Clause, unit});
+    if (const uint32_t g = e.gate_of[var (unit)]; g && e.dependent[g - 1])
+      e.roots.push_back (unit);
+  }
+  for (size_t k = 0; k < gates_before; k++)
+    e.touched[e.order[k]] = 0;
+  if (status != Status::Unknown) {
+    simplifier.units.clear ();
     return Ref::none;
   }
-  stats.expandunits++;
-  simplifier.units.push_back ({next_id++, Kind::Clause, Lit{out - 2}});
   return add_root_units ();
 }
 

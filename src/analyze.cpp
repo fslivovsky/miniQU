@@ -62,7 +62,8 @@ namespace miniqu {
 void Internal::analyze (Ref conflict) {
   PROFILE_SCOPE (analyze);
   stats.conflicts++;
-  note_counterexample (conflict);
+  if (!opts.expandmode)
+    note_counterexample (conflict);
   if (opts.mode == 2)
     analyze_ldq (conflict);
   else if (opts.mode == 1 || opts.legacyanalyze)
@@ -191,6 +192,8 @@ void Internal::analyze_q (Ref conflict) {
     if (seen[var (l)])
       derived.push_back (l);
   clear_analyzed ();
+  if (opts.expandmode && kind == Kind::Clause)
+    note_reduced_universals ();
   learn (kind, asserting);
 }
 
