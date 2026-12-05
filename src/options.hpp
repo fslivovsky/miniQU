@@ -138,10 +138,15 @@ namespace miniqu {
           "lazy expansion of the universal variables (QCIR input of the " \
           "form exists-forall, mode 0 with conedeps, no proof; turns " \
           "elimination off; experimental)") \
-  OPTION (expandmode, 0, 0, 1, \
+  OPTION (expandmode, 0, 0, 2, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \
-          "are computed from and assert the instantiated clause") \
+          "are computed from and assert the instantiated clause, 2=copy " \
+          "the circuit under the universal literals of such a clause " \
+          "once they have blocked expandfreq clauses") \
+  OPTION (expandfreq, 10, 1, 1000000000, \
+          "clauses the same universal literals must block before the " \
+          "circuit is copied under them, with expandmode=2") \
   OPTION (expandbatch, 50, 1, 1000000000, \
           "clauses waiting for expansion that force a return to the " \
           "root, with expandmode=1") \

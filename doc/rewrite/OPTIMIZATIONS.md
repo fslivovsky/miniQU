@@ -238,7 +238,23 @@ universal variables of the learnt clause before reduction; every earlier
 copy and every asserted output copied again by each later expansion) solved
 43: each expansion copied most of what the earlier ones had built, hundreds
 of thousands of variables after 20 to 40 expansions. It was removed.
-`--expandmode=1` is the bounded form of the same idea (see `expand.cpp`).
+`--expandmode=1` (fan-in: instantiate the resolvent at the asserting
+literal, copying only what its blocking gates are computed from) solved 57
+of the 117, five the default does not and four fewer elsewhere, and is 6 to
+64 times slower than full expansion where both solve: it states one
+consequence per conflict and never gets the propagation of a full copy.
+
+How often the universal literals of such a resolvent repeat (40 s, no
+expansion): on `ex57` 2050 sets of about 3 of 11 universal variables cover
+97% of 840,000 blocked clauses, on a `router` instance 7607 sets cover 65%;
+on klieber, hadw and DWs nearly every set is unique. `--expandmode=2` uses
+that: once a set has blocked `--expandfreq` clauses (10), the original
+circuit is copied under it and the copied output asserted; the copy keeps
+the other universal variables. On five `ex`, two `router` and one `i2c`
+instance (120 s) it solved none, with thresholds 10 and 100, where full
+expansion solves three: a partial copy folds fewer constants and shares
+less, so 80 to 180 expansions use up the budget of ten times the variables,
+against 20 to 170 full expansions with a tenth to a half of that.
 
 *Tested.* `tests/fuzz_expand.sh`: 1000 synthesis-style instances
 (`tests/qcir_synth.py`), three option sets, sanitizer build; the verdicts

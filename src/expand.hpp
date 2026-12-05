@@ -35,9 +35,7 @@ struct Expander {
   std::vector<uint8_t> dependent;    // per gate
   std::vector<uint8_t> touched;      // per gate: depends on a universal
                                      // variable of the current assignment
-  // What has been asserted and still depends on a universal variable: the
-  // output and the copies of it.  Each is copied by later expansions.
-  std::vector<Lit> roots;
+  size_t original_order = 0; // the original gates in 'order'
   std::vector<Var> extra; // dependencies of the copy being made
   // The value of a gate under the assignment being expanded: 0 false, 1
   // true, otherwise 2 + its literal; negation flips the lowest bit.
@@ -57,7 +55,10 @@ struct Expander {
   std::vector<uint32_t> stamp;
   uint32_t pass = 0;
   std::vector<uint32_t> stack;
-  std::string pending;                      // the next one; empty: none
+  std::vector<std::string> pending;         // waiting to be expanded
+  // 'expandmode' 2: how many clauses each set of universal literals has
+  // blocked, by a hash of the assignment.
+  std::unordered_map<uint64_t, uint32_t> blocked_count;
   Var original_vars = 0;
   int64_t considered = 0;
 };

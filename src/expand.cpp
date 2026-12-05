@@ -104,7 +104,7 @@ void Internal::init_expand () {
   e.touched.assign (e.gates.size (), 0);
   e.stamp.assign (e.gates.size (), 0);
   e.assigned.assign (e.universals.size (), 2);
-  e.roots = {e.output};
+  e.original_order = e.order.size ();
   e.ready = true;
   VERBOSE (1, "expansion of %zu universal variables, %zu of %zu gates "
               "depend on them",
@@ -139,7 +139,7 @@ void Internal::note_counterexample (Ref conflict) {
   }
   if (!any || e.expanded.count (assignment))
     return;
-  e.pending = std::move (assignment);
+  e.pending.push_back (std::move (assignment));
 }
 
 // 'expandmode' 1, from the analysis of a clause conflict when it has found
@@ -153,6 +153,35 @@ void Internal::note_blocked_clause () {
   if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
       (int64_t) e.original_vars * opts.expandmax)
     return;
+  if (opts.expandmode == 2) {
+    // The universal literals of the resolvent, counted by a hash: when
+    // they have blocked 'expandfreq' clauses, the circuit is copied
+    // under them ('expand').  The copy keeps the other universal
+    // variables.  (Two sets with the same hash share a count; either is
+    // sound to expand.)
+    uint64_t hash = 1469598103934665603ull;
+    bool any = false;
+    for (const Lit l : analyzed)
+      if (seen[var (l)] && e.universal_of[var (l)] >= 0) {
+        // Order-independent: the literals come in no fixed order.
+        hash += (uint64_t) (l.x + 1) * 0x9e3779b97f4a7c15ull;
+        any = true;
+      }
+    if (!any)
+      return;
+    if (e.blocked_count.size () > 4000000)
+      e.blocked_count.clear ();
+    if (++e.blocked_count[hash] != (uint32_t) opts.expandfreq)
+      return;
+    std::string assignment (e.universals.size (), 2);
+    for (const Lit l : analyzed)
+      if (seen[var (l)])
+        if (const int32_t u = e.universal_of[var (l)]; u >= 0)
+          assignment[(size_t) u] = sign (l); // the literal is false
+    if (!e.expanded.count (assignment))
+      e.pending.push_back (std::move (assignment));
+    return;
+  }
   if (e.considered++ % opts.expandint)
     return;
   e.queue.emplace_back ();
@@ -164,7 +193,7 @@ void Internal::note_blocked_clause () {
 // With 'expandmode' 1 the waiting clauses are instantiated when the search
 // is at the root anyway, or when 'expandbatch' of them wait.
 bool Internal::expanding () const {
-  if (!opts.expandmode)
+  if (opts.expandmode != 1)
     return !expander.pending.empty ();
   const size_t waiting = expander.queue.size ();
   return waiting && (!decision_level () ||
@@ -275,57 +304,58 @@ uint32_t Internal::expansion_gate (bool conjunction,
   return 2 + out.x;
 }
 
-// Adds the copy of the circuit under the pending assignment; returns a
-// root conflict or 'Ref::none'.
+// Adds the copies of the circuit under the waiting assignments; returns a
+// root conflict or 'Ref::none'.  An assignment may leave universal
+// variables open ('expandmode' 2): then only the gates that depend on an
+// assigned one are copied, and the copies depend on the others.  Only the
+// original circuit is copied, never an earlier copy.
 Ref Internal::expand () {
   PROFILE_SCOPE (expand);
   Expander &e = expander;
   assert (!decision_level () && propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
-  const std::string assignment = std::move (e.pending);
-  e.pending.clear ();
-  e.expanded.insert (assignment);
-  stats.expansions++;
-  // The value of a literal under the assignment: a constant for an
-  // assigned universal variable, the copy for a gate that depends on one,
-  // and otherwise the literal itself.
-  const auto code = [&] (Lit l) -> uint32_t {
-    const Var v = var (l);
-    uint32_t c;
-    if (const int32_t u = e.universal_of[v]; u >= 0) {
-      if (assignment[(size_t) u] == 2)
+  for (const std::string &assignment : e.pending) {
+    if (status != Status::Unknown)
+      break;
+    if (!e.expanded.insert (assignment).second)
+      continue;
+    stats.expansions++;
+    // The value of a literal under the assignment: a constant for an
+    // assigned universal variable, the copy for a gate that depends on
+    // one, and otherwise the literal itself.
+    const auto code = [&] (Lit l) -> uint32_t {
+      const Var v = var (l);
+      uint32_t c;
+      if (const int32_t u = e.universal_of[v]; u >= 0) {
+        if (assignment[(size_t) u] == 2)
+          return 2 + l.x;
+        c = assignment[(size_t) u] ? 1 : 0;
+      } else if (const uint32_t g = e.gate_of[v]; g && e.touched[g - 1])
+        c = e.value[g - 1];
+      else
         return 2 + l.x;
-      c = assignment[(size_t) u] ? 1 : 0;
-    } else if (const uint32_t g = e.gate_of[v]; g && e.touched[g - 1])
-      c = e.value[g - 1];
-    else
-      return 2 + l.x;
-    return sign (l) ? c ^ 1 : c;
-  };
-  // Copies made in this pass are appended to 'order'; they do not depend
-  // on an assigned variable, so the pass ends where the list ended.
-  const size_t gates_before = e.order.size ();
-  for (size_t k = 0; k < gates_before; k++) {
-    const uint32_t g = e.order[k];
-    // By value: 'expansion_gate' appends to 'gates' and 'inputs'.
-    const ExpandGate gate = e.gates[g];
-    bool touched = false;
-    e.scratch.clear ();
-    for (uint32_t i = 0; i < gate.size; i++) {
-      const Lit l = e.inputs[gate.offset + i];
-      const uint32_t c = code (l);
-      touched |= c != 2 + l.x;
-      e.scratch.push_back (c);
+      return sign (l) ? c ^ 1 : c;
+    };
+    for (size_t k = 0; k < e.original_order; k++) {
+      const uint32_t g = e.order[k];
+      // By value: 'expansion_gate' appends to 'gates' and 'inputs'.
+      const ExpandGate gate = e.gates[g];
+      bool touched = false;
+      e.scratch.clear ();
+      for (uint32_t i = 0; i < gate.size; i++) {
+        const Lit l = e.inputs[gate.offset + i];
+        const uint32_t c = code (l);
+        touched |= c != 2 + l.x;
+        e.scratch.push_back (c);
+      }
+      e.touched[g] = touched;
+      if (touched)
+        e.value[g] = expansion_gate (gate.conjunction, e.scratch);
     }
-    e.touched[g] = touched;
-    if (touched)
-      e.value[g] = expansion_gate (gate.conjunction, e.scratch);
-  }
-  const size_t roots_before = e.roots.size ();
-  for (size_t k = 0; k < roots_before && status == Status::Unknown; k++) {
-    const Lit root = e.roots[k];
-    const uint32_t out = code (root);
-    if (out == 1 || out == 2 + root.x)
+    const uint32_t out = code (e.output);
+    for (size_t k = 0; k < e.original_order; k++)
+      e.touched[e.order[k]] = 0;
+    if (out == 1 || out == 2 + e.output.x)
       continue; // holds anyway, or does not depend on the assignment
     if (out == 0) {
       // The formula is false whatever the existential player does.
@@ -336,13 +366,20 @@ Ref Internal::expand () {
     const Lit unit{out - 2};
     if (val (unit) > 0)
       continue; // asserted before
+    // With open universal variables the copy of the output can be one of
+    // them: the formula is false then too.
+    std::vector<Lit> &clause = e.clause;
+    clause = {unit};
+    prefix.qreduce (clause, Kind::Clause);
+    if (clause.empty ()) {
+      next_id++;
+      found_empty (Kind::Clause);
+      break;
+    }
     stats.expandunits++;
     simplifier.units.push_back ({next_id++, Kind::Clause, unit});
-    if (const uint32_t g = e.gate_of[var (unit)]; g && e.dependent[g - 1])
-      e.roots.push_back (unit);
   }
-  for (size_t k = 0; k < gates_before; k++)
-    e.touched[e.order[k]] = 0;
+  e.pending.clear ();
   if (status != Status::Unknown) {
     simplifier.units.clear ();
     return Ref::none;
