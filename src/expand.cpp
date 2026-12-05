@@ -45,8 +45,8 @@
 //
 // Restrictions of this version: mode 0 with cones, no internal checker
 // and no proof with 'expandmode' 1 (for the proof steps see the end of
-// this file); elimination is off while expansion is on (it would have to
-// keep every variable a later copy may refer to).
+// this file).  Elimination stays on: a gate variable it removed is given
+// its definition back when a copy refers to it ('restore_gate').
 
 #include "internal.hpp"
 #include "proof.hpp"
@@ -261,6 +261,9 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
                                      uint64_t premise) {
   assert (lits.size () > 1);
   assert (!proof || premise);
+  for (const Lit l : lits)
+    if (ftab[var (l)].eliminated)
+      restore_gate (var (l));
   order_root_watches (Kind::Clause, lits);
   const uint64_t id = next_id++;
   if (proof)
@@ -268,6 +271,61 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
   const Ref ref = new_constraint (id, Kind::Clause, lits, false, 0);
   rewind_root_propagation (ref);
   stats.expandclauses++;
+}
+
+// A clause of a copy is about to mention the eliminated gate variable 'v'
+// ('elim.cpp'): no constraint contains it any more, so the clauses of its
+// definition are added again, both directions, and it is an ordinary
+// variable from here on.  Its inputs are restored with it.  Only gate
+// variables are ever eliminated; the expander knows the gate of each.
+void Internal::restore_gate (Var v) {
+  Expander &e = expander;
+  std::vector<Var> work = {v};
+  std::vector<Lit> clause;
+  ftab[v].eliminated = false;
+  while (!work.empty ()) {
+    const Var w = work.back ();
+    work.pop_back ();
+    stats.expandrestored++;
+    assert (e.gate_of[w]);
+    const ExpandGate gate = e.gates[e.gate_of[w] - 1];
+    for (uint32_t i = 0; i < gate.size; i++) {
+      const Var u = var (e.inputs[gate.offset + i]);
+      if (!ftab[u].eliminated)
+        continue;
+      ftab[u].eliminated = false;
+      work.push_back (u);
+    }
+    const uint64_t definition =
+        w < e.original_vars ? 0 : e.definition[w - e.original_vars];
+    const Lit out = mk_lit (w);
+    const auto add = [&] (uint32_t index) {
+      uint64_t premise = 0;
+      if (proof)
+        premise =
+            definition ? definition + index : expansion_axiom (w, clause);
+      add_expansion_clause (clause, premise);
+    };
+    for (uint32_t i = 0; i < gate.size; i++) {
+      const Lit l = e.inputs[gate.offset + i];
+      clause = {gate.conjunction ? ~out : out, gate.conjunction ? l : ~l};
+      add (i);
+    }
+    clause = {gate.conjunction ? out : ~out};
+    for (uint32_t i = 0; i < gate.size; i++) {
+      const Lit l = e.inputs[gate.offset + i];
+      clause.push_back (gate.conjunction ? ~l : l);
+    }
+    std::sort (clause.begin (), clause.end ());
+    clause.erase (std::unique (clause.begin (), clause.end ()),
+                  clause.end ());
+    // An input together with its negation: the clause holds anyway.
+    bool tautology = false;
+    for (size_t i = 1; i < clause.size (); i++)
+      tautology |= clause[i] == ~clause[i - 1];
+    if (!tautology)
+      add (gate.size);
+  }
 }
 
 // The gate with these inputs (codes as in 'Expander::value').
@@ -544,6 +602,8 @@ Ref Internal::expand () {
       return;
     }
     stats.expandunits++;
+    if (ftab[var (unit)].eliminated)
+      restore_gate (var (unit));
     const uint64_t id = next_id++;
     if (proof)
       proof->add_derived (id, Kind::Clause, {&unit, 1}, premises);
@@ -698,6 +758,8 @@ Ref Internal::expand_clauses () {
       if (val (instance[0]) > 0)
         continue;
       stats.expandunits++;
+      if (ftab[var (instance[0])].eliminated)
+        restore_gate (var (instance[0]));
       simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
     } else {
       clause = instance;

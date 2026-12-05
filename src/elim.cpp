@@ -152,8 +152,6 @@ bool Internal::eliminating () const {
     return false;
   if (opts.mode == 2 || !complete)
     return false;
-  if (expander.ready) // see expand.cpp
-    return false;
   return stats.conflicts >= lim.elim;
 }
 
