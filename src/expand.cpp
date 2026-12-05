@@ -153,7 +153,7 @@ void Internal::note_blocked_clause () {
   if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
       (int64_t) e.original_vars * opts.expandmax)
     return;
-  if (opts.expandmode == 2) {
+  if (opts.expandmode >= 2) {
     // The universal literals of the resolvent, counted by a hash: when
     // they have blocked 'expandfreq' clauses, the circuit is copied
     // under them ('expand').  The copy keeps the other universal
@@ -171,13 +171,38 @@ void Internal::note_blocked_clause () {
       return;
     if (e.blocked_count.size () > 4000000)
       e.blocked_count.clear ();
-    if (++e.blocked_count[hash] != (uint32_t) opts.expandfreq)
+    const uint32_t count = ++e.blocked_count[hash];
+    if (opts.expandmode == 2 ? count != (uint32_t) opts.expandfreq
+                             : count % (uint32_t) opts.expandfreq != 0)
       return;
     std::string assignment (e.universals.size (), 2);
     for (const Lit l : analyzed)
       if (seen[var (l)])
         if (const int32_t u = e.universal_of[var (l)]; u >= 0)
           assignment[(size_t) u] = sign (l); // the literal is false
+    if (opts.expandmode == 3) {
+      // A copy in the blocked clause was made under some assignment and
+      // still depends on a variable blocked here: the copy under both
+      // assignments together does not.  Earlier copies are not copied;
+      // the original circuit is, under the union, which is as far as it
+      // is consistent the assignment the blocked copies needed.
+      for (const Lit l : analyzed) {
+        const Var v = var (l);
+        if (!seen[v] || v < e.original_vars)
+          continue;
+        const std::string &made =
+            e.assignments[e.creator[v - e.original_vars]];
+        bool compatible = true;
+        for (size_t u = 0; compatible && u < made.size (); u++)
+          compatible = made[u] == 2 || assignment[u] == 2 ||
+                       made[u] == assignment[u];
+        if (!compatible)
+          continue;
+        for (size_t u = 0; u < made.size (); u++)
+          if (made[u] != 2)
+            assignment[u] = made[u];
+      }
+    }
     if (!e.expanded.count (assignment))
       e.pending.push_back (std::move (assignment));
     return;
@@ -273,6 +298,7 @@ uint32_t Internal::expansion_gate (bool conjunction,
   stats.expandvars++;
   // The copy is a gate like the others: a later expansion copies it if
   // it depends on a universal variable that expansion assigns.
+  e.creator.push_back (e.current);
   e.gate_of.push_back (static_cast<uint32_t> (e.gates.size () + 1));
   e.universal_of.push_back (-1);
   e.gates.push_back (ExpandGate{v, conjunction,
@@ -320,6 +346,8 @@ Ref Internal::expand () {
     if (!e.expanded.insert (assignment).second)
       continue;
     stats.expansions++;
+    e.current = static_cast<uint32_t> (e.assignments.size ());
+    e.assignments.push_back (assignment);
     // The value of a literal under the assignment: a constant for an
     // assigned universal variable, the copy for a gate that depends on
     // one, and otherwise the literal itself.

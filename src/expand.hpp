@@ -59,6 +59,11 @@ struct Expander {
   // 'expandmode' 2: how many clauses each set of universal literals has
   // blocked, by a hash of the assignment.
   std::unordered_map<uint64_t, uint32_t> blocked_count;
+  // 'expandmode' 3: the assignments expanded so far, and per variable
+  // added by expansion the one whose expansion created it.
+  std::vector<std::string> assignments;
+  std::vector<uint32_t> creator;
+  uint32_t current = 0;
   Var original_vars = 0;
   int64_t considered = 0;
 };
