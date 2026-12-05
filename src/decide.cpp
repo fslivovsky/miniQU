@@ -68,7 +68,7 @@ bool Internal::decide () {
         return false;
       }
       v = heap.pop ();
-    } while (val (mk_lit (v)) || !eligible (v));
+    } while (val (mk_lit (v)) || !prefix.vars[v].decision || !eligible (v));
   } else {
     if (block == prefix.blocks.end ())
       return false;

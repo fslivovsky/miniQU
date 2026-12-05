@@ -155,6 +155,10 @@ namespace miniqu {
           "root, with expandmode=1") \
   OPTION (expandint, 1, 1, 1000000000, \
           "consider every n-th clause conflict for expansion") \
+  OPTION (expandkeep, 0, 0, 1000000000, \
+          "forget the expansions used least when the live variables " \
+          "added by expansion exceed this percentage of the original " \
+          "ones, 0=never") \
   OPTION (expandmax, 1000, 0, 1000000000, \
           "new variables expansion may add, in percent of the variables") \
   OPTION (profile, 0, 0, 3, "profiling level")

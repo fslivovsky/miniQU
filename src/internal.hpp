@@ -293,6 +293,7 @@ struct Internal {
   void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0);
   void add_copy_clauses (Var copy, uint64_t definition);
   void restore_gate (Var);
+  void forget_expansions ();
   void prove_copy (uint32_t gate, const std::string &assignment,
                    uint32_t value, bool fresh);
   Expander::Equivalence prove_input (Lit, uint32_t code,

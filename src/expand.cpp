@@ -426,6 +426,8 @@ uint32_t Internal::expansion_gate (bool conjunction,
   e.creator.push_back (e.current);
   e.origin.emplace_back ();
   e.definition.push_back (0);
+  e.forgotten.push_back (0);
+  e.live++;
   e.fresh = true;
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (static_cast<uint32_t> (e.gates.size () + 1));
@@ -558,6 +560,8 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
   }
   e.creator.push_back (e.current);
   e.definition.push_back (0);
+  e.forgotten.push_back (0);
+  e.live++;
   e.origin.push_back ({input, id});
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (0);
@@ -575,12 +579,17 @@ Ref Internal::expand () {
   Expander &e = expander;
   assert (!decision_level () && propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
+  if (opts.expandkeep &&
+      e.live * 100 > (int64_t) e.original_vars * opts.expandkeep)
+    forget_expansions ();
   std::vector<uint64_t> premises;
   const auto expand_one = [&] (const std::string &assignment) {
     stats.expansions++;
     e.left_cache.clear ();
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
+    e.used.push_back (0);
+    e.dropped.push_back (0);
     // The value of a literal under the assignment: a constant for an
     // assigned universal variable, the copy for a gate that depends on
     // one, and otherwise the literal itself.
@@ -831,6 +840,144 @@ Ref Internal::expand_clauses () {
     return Ref::none;
   }
   return add_root_units ();
+}
+
+// Forgetting ('--expandkeep').  Everything an expansion adds follows from
+// the formula, so it can be deleted like a learnt clause: sound for the
+// clause side, and the cube side never sees a copy.  When the live
+// variables added by expansion exceed the limit, the expansions are
+// ranked by how often conflict analysis met their variables; the ones used
+// most (and those made since the last sweep) are kept up to half the
+// limit, the others are dropped.  A variable is forgotten if its expansion
+// is dropped and no kept copy is computed from it and it is not assigned:
+// every clause that contains it is deleted, learnt ones included, it
+// leaves the tables that share copies, and it is never assigned again (a
+// copy of an input stops being a decision variable).  The assignment of a
+// dropped expansion may be expanded again.
+void Internal::forget_expansions () {
+  PROFILE_SCOPE (expand);
+  Expander &e = expander;
+  assert (!decision_level () && propagated == trail.size ());
+  const size_t expansions = e.assignments.size ();
+  const size_t added = prefix.size () - e.original_vars;
+  stats.expandsweeps++;
+  // The variables each expansion made that are still there.
+  std::vector<int64_t> size (expansions, 0);
+  for (size_t i = 0; i < added; i++)
+    if (!e.forgotten[i])
+      size[e.creator[i]]++;
+  std::vector<uint32_t> ranked;
+  for (uint32_t x = 0; x < expansions; x++)
+    if (!e.dropped[x])
+      ranked.push_back (x);
+  const auto rank = [&] (uint32_t x) {
+    return x >= e.swept ? UINT64_MAX : (uint64_t) e.used[x];
+  };
+  std::stable_sort (
+      ranked.begin (), ranked.end (),
+      [&] (uint32_t x, uint32_t y) { return rank (x) > rank (y); });
+  const int64_t target = (int64_t) e.original_vars * opts.expandkeep / 200;
+  std::vector<uint8_t> keep_expansion (expansions, 0);
+  int64_t kept = 0;
+  for (const uint32_t x : ranked) {
+    if (kept && kept + size[x] > target)
+      break;
+    keep_expansion[x] = 1;
+    kept += size[x];
+  }
+  // Kept: the variables of kept expansions and what they are computed
+  // from (inputs have smaller indices), and assigned variables.
+  std::vector<uint8_t> keep (added, 0);
+  for (size_t i = added; i-- > 0;) {
+    if (e.forgotten[i])
+      continue;
+    const Var v = e.original_vars + static_cast<Var> (i);
+    if (keep_expansion[e.creator[i]])
+      keep[i] = 1;
+    if (val (mk_lit (v))) {
+      keep[i] = 1;
+      continue;
+    }
+    if (!keep[i] || !e.gate_of[v])
+      continue;
+    const ExpandGate &gate = e.gates[e.gate_of[v] - 1];
+    for (uint32_t k = 0; k < gate.size; k++)
+      if (const Var u = var (e.inputs[gate.offset + k]);
+          u >= e.original_vars)
+        keep[u - e.original_vars] = 1;
+  }
+  int64_t forgotten = 0;
+  bool inputs = false;
+  for (size_t i = 0; i < added; i++) {
+    if (e.forgotten[i] || keep[i])
+      continue;
+    const Var v = e.original_vars + static_cast<Var> (i);
+    e.forgotten[i] = 1;
+    forgotten++;
+    ftab[v].eliminated = true;
+    if (prefix.vars[v].decision) {
+      // A copy of an input: no decision variable any more.
+      Heap &heap = heap_of (v);
+      if (heap.contains (v))
+        heap.remove (v);
+      prefix.block (v).unassigned--;
+      prefix.vars[v].decision = false;
+      inputs = true;
+    } else if (proof && e.definition[i]) {
+      const uint32_t clauses = e.gates[e.gate_of[v] - 1].size + 1;
+      for (uint32_t k = 0; k < clauses; k++)
+        proof->delete_constraint (e.definition[i] + k, Kind::Clause, {});
+      e.definition[i] = 0;
+    }
+  }
+  int64_t dropped = 0;
+  for (uint32_t x = 0; x < expansions; x++) {
+    e.used[x] /= 2;
+    if (e.dropped[x] || keep_expansion[x])
+      continue;
+    e.dropped[x] = 1;
+    dropped++;
+    e.expanded.erase (e.assignments[x]);
+  }
+  e.swept = static_cast<uint32_t> (expansions);
+  if (forgotten) {
+    const auto gone = [&] (Var v) {
+      return e.forgotten[v - e.original_vars] != 0;
+    };
+    std::erase_if (e.table,
+                   [&] (const auto &x) { return gone (x.second); });
+    std::erase_if (e.input_copies,
+                   [&] (const auto &x) { return gone (x.second); });
+    for (auto *lists : {&irredundant, &redundant})
+      for (const Ref ref : (*lists)[index (Kind::Clause)]) {
+        const Constraint &c = deref (arena, ref);
+        if (c.garbage ())
+          continue;
+        bool hit = false;
+        for (const Lit l : c.lits ())
+          if (var (l) >= e.original_vars && gone (var (l))) {
+            hit = true;
+            break;
+          }
+        if (hit)
+          mark_garbage (ref);
+      }
+    e.queue.clear ();
+    e.queue_blocked.clear ();
+    // A dependency on a variable that is never assigned again would keep
+    // its variable waiting for ever.
+    if (opts.dl && inputs)
+      reset_dependencies ();
+  }
+  e.live -= forgotten;
+  stats.expandforgotten += forgotten;
+  stats.expanddropped += dropped;
+  PHASE ("forget", stats.expandsweeps,
+         "dropped %" PRId64 " of %zu expansions, forgot %" PRId64
+         " variables, %" PRId64 " live",
+         dropped, ranked.size (), forgotten, e.live);
+  if (collecting ())
+    garbage_collect ();
 }
 
 // Proofs (doc/proof-format.md, "Extension").

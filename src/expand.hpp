@@ -101,6 +101,16 @@ struct Expander {
   Var original_vars = 0;
   int64_t considered = 0;
 
+  // Forgetting ('forget_expansions', '--expandkeep').  Per expansion (the
+  // index in 'assignments'): how often conflict analysis met one of its
+  // variables since it was made (halved by every sweep), and whether it
+  // has been dropped; per variable added by expansion: dropped.
+  std::vector<uint32_t> used;
+  std::vector<uint8_t> dropped;
+  std::vector<uint8_t> forgotten;
+  int64_t live = 0;   // variables added and not forgotten
+  uint32_t swept = 0; // expansions that existed at the last sweep
+
   // Proof ('prove_copy').  For a gate or input whose value changes under
   // the assignment being expanded, with code c: the ids of the clauses
   // (S, -v, c) and (S, v, -c), 0 if the clause is not needed (it would

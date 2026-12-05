@@ -57,6 +57,9 @@ namespace miniqu {
   COUNTER (expandclauses) \
   COUNTER (expandunits) \
   COUNTER (expandrestored) \
+  COUNTER (expandsweeps) \
+  COUNTER (expandforgotten) \
+  COUNTER (expanddropped) \
   COUNTER (vivifyrounds) \
   COUNTER (vivifydecisions) \
   COUNTER (vivifyprops) \

@@ -84,7 +84,7 @@ void Internal::update_dependency_watches () {
         depend.watching.list (on.front ()).push_back (w);
         continue;
       }
-      if (!heap.contains (w))
+      if (prefix.vars[w].decision && !heap.contains (w))
         heap.push (w);
       watching[j++] = w;
     }

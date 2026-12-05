@@ -43,6 +43,11 @@ double Internal::initial_score () {
 }
 
 void Internal::bump_variable (Var v) {
+  // The expansion that made a copy is in use ('forget_expansions').
+  if (v >= expander.original_vars && expander.ready)
+    if (const uint32_t x = expander.creator[v - expander.original_vars];
+        x < expander.used.size ())
+      expander.used[x]++;
   if ((scores[v] += score_inc) > rescale_limit) {
     for (double &score : scores)
       score *= rescale_factor;
