@@ -134,6 +134,14 @@ namespace miniqu {
           "do not retry constraints that vivification left unchanged") \
   OPTION (vivifytier, 2, 1, 3, \
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
+  OPTION (expand, 0, 0, 1, \
+          "lazy expansion of the universal variables (QCIR input of the " \
+          "form exists-forall, mode 0 with conedeps, no proof; turns " \
+          "elimination off; experimental)") \
+  OPTION (expandint, 1, 1, 1000000000, \
+          "consider every n-th clause conflict for expansion") \
+  OPTION (expandmax, 1000, 0, 1000000000, \
+          "new variables expansion may add, in percent of the variables") \
   OPTION (profile, 0, 0, 3, "profiling level")
 
 struct Options {

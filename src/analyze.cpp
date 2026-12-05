@@ -62,6 +62,7 @@ namespace miniqu {
 void Internal::analyze (Ref conflict) {
   PROFILE_SCOPE (analyze);
   stats.conflicts++;
+  note_counterexample (conflict);
   if (opts.mode == 2)
     analyze_ldq (conflict);
   else if (opts.mode == 1 || opts.legacyanalyze)

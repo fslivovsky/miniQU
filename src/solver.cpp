@@ -71,6 +71,11 @@ struct Solver::Impl {
       REQUIRE (!proof, "no tracer can follow mode 2");
       return;
     }
+    // Expansion adds variables the checker does not know (expand.cpp).
+    if (opts.expand && !internal.expander.universals.empty ()) {
+      REQUIRE (!proof, "no proof with expansion");
+      return;
+    }
     if (opts.check || (assertions_enabled && !proof))
       connect (std::make_unique<Checker> (internal));
   }
@@ -90,6 +95,31 @@ bool Solver::set (std::string_view option, int value) {
                [option] (const OptionInfo &o) { return option == o.name; }),
            "unknown option");
   return opts.set (option, value);
+}
+
+void Solver::expansion_universal (int var) {
+  REQUIRE (impl->stage == Stage::Variables && impl->declared (var),
+           "expansion_universal of an undeclared variable or too late");
+  impl->internal.expander.universals.push_back (
+      impl->internal_of[(size_t) var]);
+}
+
+void Solver::expansion_gate (int var, bool conjunction,
+                             std::span<const int> inputs) {
+  REQUIRE (impl->stage == Stage::Variables && impl->declared (var),
+           "expansion_gate of an undeclared variable or too late");
+  Expander &e = impl->internal.expander;
+  e.gates.push_back (
+      ExpandGate{impl->internal_of[(size_t) var], conjunction,
+                 static_cast<uint32_t> (e.inputs.size ()),
+                 static_cast<uint32_t> (inputs.size ())});
+  for (int lit : inputs)
+    e.inputs.push_back (impl->translate (lit));
+}
+
+void Solver::expansion_output (int lit) {
+  REQUIRE (impl->stage == Stage::Variables, "expansion_output too late");
+  impl->internal.expander.output = impl->translate (lit);
 }
 
 void Solver::reserve (int vars) {

@@ -19,7 +19,7 @@ namespace miniqu {
 // their cones ('Solver::set_dependencies', '--conedeps'), with lists of at
 // most that many variables.
 void encode (const Circuit &, Solver &, bool early_tseitin,
-             int cone_limit = -1);
+             int cone_limit = -1, bool expansion = false);
 
 // Quantifier prefix and clauses of a QDIMACS file.
 void encode_qdimacs (const Qdimacs &, Solver &);

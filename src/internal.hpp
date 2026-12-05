@@ -4,6 +4,7 @@
 #include "arena.hpp"
 #include "constraint.hpp"
 #include "elim.hpp"
+#include "expand.hpp"
 #include "ema.hpp"
 #include "flags.hpp"
 #include "heap.hpp"
@@ -227,6 +228,7 @@ struct Internal {
   Depend depend;
   Simplifier simplifier;
   Eliminator eliminator;
+  Expander expander;
   Vivifier vivifier;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
@@ -277,6 +279,14 @@ struct Internal {
   void shrink_constraint (Ref, uint32_t new_size);
   void attach (Ref);
   void connect_watches ();
+
+  // expand.cpp
+  void init_expand ();
+  void note_counterexample (Ref conflict);
+  bool expanding () const;
+  [[nodiscard]] Ref expand ();
+  void add_expansion_clause (std::vector<Lit> &lits);
+  uint32_t expansion_gate (bool conjunction, std::vector<uint32_t> &inputs);
   void detach (Ref);
   void found_empty (Kind, std::span<const Lit> move = {});
   // What a new constraint stores of its id: nothing unless a tracer is

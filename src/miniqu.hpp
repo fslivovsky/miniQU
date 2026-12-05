@@ -38,6 +38,15 @@ public:
   // is out of range.  Only before the first 'add_var'.
   bool set (std::string_view option, int value);
 
+  // The circuit for lazy expansion ('--expand', expand.cpp), in declared
+  // variables: the universal variables to instantiate, each gate by the
+  // variable that stands for it in clauses, and the output literal.  After
+  // the last 'add_var' and before the first 'add_original'.
+  void expansion_universal (int var);
+  void expansion_gate (int var, bool conjunction,
+                       std::span<const int> inputs);
+  void expansion_output (int lit);
+
   // Optional: the number of variables 'add_var' will be called for, so
   // that the tables per variable are allocated once at their final size
   // (growing them by doubling leaves up to half of each unused).

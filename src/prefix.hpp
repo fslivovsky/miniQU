@@ -57,6 +57,11 @@ public:
   size_t size () const { return bounds.size (); }
   // Every variable depends on all variables left of it.
   void init (Var vars);
+  // A variable added later: depends on all variables left of it.
+  void add_var () {
+    bounds.push_back (static_cast<Var> (bounds.size ()));
+    offsets.push_back (0);
+  }
   void set (Var v, Var bound, std::span<const Var> extra);
   Dependencies operator[] (Var v) const {
     const Var *list = pool.data () + offsets[v];

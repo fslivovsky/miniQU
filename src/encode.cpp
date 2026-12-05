@@ -157,11 +157,42 @@ public:
   Encoder (const Circuit &c, Solver &s)
       : circuit (c), solver (s), n (c.variables ()) {}
 
-  void encode (bool early_tseitin, int cone_limit) {
+  // The circuit for lazy expansion, if it has the form it handles: one
+  // universal block, and no existential variable after it.
+  void add_expansion () {
+    const auto &blocks = circuit.blocks ();
+    const Circuit::Block *universal = nullptr;
+    for (const Circuit::Block &b : blocks)
+      if (b.quant == Quant::Forall) {
+        if (universal)
+          return;
+        universal = &b;
+      } else if (universal)
+        return;
+    if (!universal)
+      return;
+    for (int v = universal->first; v <= universal->last; v++)
+      solver.expansion_universal (v);
+    std::vector<int> inputs;
+    for (int p = n + 1; p <= n + circuit.gates (); p++) {
+      if (circuit.removed (p))
+        continue;
+      inputs.clear ();
+      for (int literal : circuit.inputs (p))
+        inputs.push_back (lit_for (literal, Kind::Clause));
+      solver.expansion_gate (gate_var (p, Quant::Exists),
+                             circuit.gate (p).type == GateType::And, inputs);
+    }
+    solver.expansion_output (lit_for (circuit.output (), Kind::Clause));
+  }
+
+  void encode (bool early_tseitin, int cone_limit, bool expansion) {
     solver.reserve (n + 2 * circuit.gates ());
     add_prefix (early_tseitin);
     if (cone_limit >= 0)
       add_dependencies (cone_limit);
+    if (expansion && cone_limit >= 0)
+      add_expansion ();
     add_constraints (Kind::Clause);
     add_constraints (Kind::Cube);
   }
@@ -170,9 +201,9 @@ public:
 } // namespace
 
 void encode (const Circuit &circuit, Solver &solver, bool early_tseitin,
-             int cone_limit) {
+             int cone_limit, bool expansion) {
   solver.declare_complete_encoding ();
-  Encoder (circuit, solver).encode (early_tseitin, cone_limit);
+  Encoder (circuit, solver).encode (early_tseitin, cone_limit, expansion);
 }
 
 void encode_qdimacs (const Qdimacs &formula, Solver &solver) {

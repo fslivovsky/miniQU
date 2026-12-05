@@ -91,6 +91,7 @@ void Internal::search () {
   init_reduce ();
   init_elim ();
   init_vivify ();
+  init_expand ();
   init_tiers ();
   init_model_cube ();
   if (opts.elim && (opts.mode == 2 || !complete))
@@ -114,6 +115,13 @@ void Internal::search () {
       // It may assign root literals, which are propagated first.
       if (const Ref root_conflict = simplify_root ();
           root_conflict != Ref::none)
+        analyze (root_conflict);
+    } else if (expanding ()) {
+      // At the root, like the rounds below (expand.cpp).
+      if (decision_level ())
+        backtrack (0);
+      else if (const Ref root_conflict = expand ();
+               root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (eliminating ()) {
       // A round needs level 0: backtrack first, then propagation and root

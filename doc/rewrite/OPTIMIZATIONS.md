@@ -196,3 +196,49 @@ lifetimes that double on relearning were worse than `--depreset=5` unless
 capped so low that they changed nothing.
 
 *Status.* Not in the repository. Needs a run on the full set.
+
+## 3. Expansion
+
+### 3.1 Lazy expansion of universal variables (`--expand`, prototype)
+
+*Background.* On the circuit-minimisation families (`ex`, `router`, `i2c`:
+a large existential block, then a small universal block) every learnt
+clause is over the outer existential variables only, and reaching it means
+resolving away each gate that depends on a universal variable, again for
+every clause. An expansion-based solver adds a copy of the circuit for a
+universal assignment once. Eager expansion of the universal block as
+preprocessing (a script outside the solver) made eight of ten `ex`
+instances easy for a SAT solver, the five without inner existential
+variables with expansions of only 4 to 9 times the circuit.
+
+*Done* (`expand.cpp`, off by default). A clause conflict above the root
+happened under some universal assignment; if it is new, its copy of the
+circuit is added at the root: an existential variable per new gate, defined
+by clauses, that depends on no universal variable, and the unit clause of
+the copied output. Gates independent of the universal variables are shared
+with the original circuit, constants are folded and equal copies are one
+variable. No new inference rule is needed: the unit follows by Q-resolution
+from the definitions (see the head of `expand.cpp`). Restrictions: one
+universal block with no existential input after it, mode 0 with cones, no
+proof, no internal checker, and elimination is off while it is on.
+
+*Measured* (local, 120 s): `ex57_7S510` true in 107 s, `ex61_6U38` false in
+93 s, `router_size_202246_2U141` (60 universal variables) false in 96 s,
+with 19 to 101 expansions; all three are timeouts at 900 s without the
+option. `ex08`, `ex55`, `ex87` and one `i2c` instance were not solved in
+120 s. After a few dozen expansions almost every conflict is among the
+copies: the search is then SAT solving, and that is where the time goes
+(more than a million conflicts for 30 expansions).
+
+*Tested.* `tests/fuzz_expand.sh`: 1000 synthesis-style instances
+(`tests/qcir_synth.py`), three option sets, sanitizer build; the verdicts
+agree with the solver without expansion, and about 80% of the runs expand.
+
+*Open.* Elimination together with expansion (keep what later copies may
+refer to). Proofs: a rule for introducing a defined gate. Existential
+variables after the universal block (their copies are decision variables
+that depend on no universal one, which the cones do not express yet), and
+more than one universal block. When to expand: every new assignment is
+right for these families and would be wrong where there are thousands of
+universal variables. The SAT side of the solver: on the eagerly expanded
+`ex` formulas CaDiCaL needs 5 to 30 times less time than miniQU.

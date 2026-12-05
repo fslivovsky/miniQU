@@ -37,6 +37,10 @@ Var Prefix::add_var (Quant quant, bool decision, int proof) {
   b.unassigned += decision;
   const uint32_t depth = static_cast<uint32_t> (blocks.size () - 1);
   vars.push_back (VarInfo{quant, decision, depth, proof});
+  if (has_cones ()) {
+    cones.add_var ();
+    cone_marks.push_back (0);
+  }
   return v;
 }
 
