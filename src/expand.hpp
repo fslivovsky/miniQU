@@ -90,6 +90,7 @@ struct Expander {
     Var bound = 0;
     std::vector<Var> extra;
     bool dependent = false;
+    uint32_t exclusion = 0; // 'classes': the assigned variables as a set
   };
   std::vector<Restriction> restrictions;
   std::unordered_map<std::string, uint32_t> restriction_ids;
@@ -101,6 +102,20 @@ struct Expander {
   Var original_vars = 0;
   int64_t considered = 0;
 
+  // Dependencies by classes ('expandmode' 2 and 3): a copy depends on
+  // what its gate or input depends on, except the assigned variables
+  // among those, instead of on a list computed from its inputs.  The sets
+  // of excepted variables, each stored once ('Cones::add_set'); for the
+  // assignment being expanded its assigned variables and, per class of
+  // gate dependencies, the set for a copy of such a gate; and the gate
+  // being copied with its set, for 'expansion_gate'.
+  bool classes = false;
+  std::unordered_map<std::string, uint32_t> exclusion_ids;
+  std::vector<Var> assigned_vars;
+  std::unordered_map<uint64_t, uint32_t> class_exclusion;
+  Var base = no_var;
+  uint32_t base_exclusion = 0;
+
   // Forgetting ('forget_expansions', '--expandkeep').  Per expansion (the
   // index in 'assignments'): how often conflict analysis met one of its
   // variables since it was made (halved by every sweep), and whether it
@@ -108,8 +123,10 @@ struct Expander {
   std::vector<uint32_t> used;
   std::vector<uint8_t> dropped;
   std::vector<uint8_t> forgotten;
-  int64_t live = 0;   // variables added and not forgotten
-  uint32_t swept = 0; // expansions that existed at the last sweep
+  int64_t live = 0;     // variables added and not forgotten
+  uint32_t swept = 0;   // expansions that existed at the last sweep
+  int64_t interval = 1; // every so many requests are considered
+  int64_t sweep_at = 0; // live variables at which the next sweep is due
 
   // Proof ('prove_copy').  For a gate or input whose value changes under
   // the assignment being expanded, with code c: the ids of the clauses

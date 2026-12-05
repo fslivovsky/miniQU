@@ -125,6 +125,8 @@ void Internal::init_expand () {
   e.original_order = e.order.size ();
   e.equivalence.assign (e.gates.size (), {});
   e.support_mark.assign (e.universals.size (), 0);
+  e.classes = opts.expandmode == 2 || opts.expandmode == 3;
+  e.interval = opts.expandint;
   e.ready = true;
   VERBOSE (1,
            "expansion of %zu universal variables, %zu of %zu gates "
@@ -140,7 +142,7 @@ bool Internal::expansion_wanted () {
   if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
       (int64_t) e.original_vars * opts.expandmax)
     return false;
-  return e.considered++ % opts.expandint == 0;
+  return e.considered++ % e.interval == 0;
 }
 
 // 'expandmode' 0, for every conflict before its analysis: all universal
@@ -199,7 +201,7 @@ void Internal::note_blocked_clause (int pivot_level) {
     // a list of dependencies, and only the existential inputs right of
     // that block are copied.  For a blocked innermost block this is the
     // expansion of a formula with one universal block.
-    if (!e.pending.empty () || e.considered++ % opts.expandint)
+    if (!e.pending.empty () || e.considered++ % e.interval)
       return;
     size_t start = e.universals.size ();
     for (const Lit l : blocked)
@@ -263,7 +265,7 @@ void Internal::note_blocked_clause (int pivot_level) {
       e.pending.push_back (std::move (assignment));
     return;
   }
-  if (e.considered++ % opts.expandint)
+  if (e.considered++ % e.interval)
     return;
   e.queue.emplace_back ();
   for (const Lit l : analyzed)
@@ -354,6 +356,19 @@ void Internal::restore_gate (Var v) {
   }
 }
 
+// The set of these universal variables (sorted), stored once.
+uint32_t Internal::expansion_exclusion (std::span<const Var> vars) {
+  if (vars.empty ())
+    return 0;
+  Expander &e = expander;
+  std::string key (reinterpret_cast<const char *> (vars.data ()),
+                   vars.size () * sizeof (Var));
+  const auto [it, fresh] = e.exclusion_ids.try_emplace (std::move (key), 0);
+  if (fresh)
+    it->second = prefix.cones.add_set (vars);
+  return it->second;
+}
+
 // The gate with these inputs (codes as in 'Expander::value').
 uint32_t Internal::expansion_gate (bool conjunction,
                                    std::vector<uint32_t> &inputs) {
@@ -384,6 +399,15 @@ uint32_t Internal::expansion_gate (bool conjunction,
     for (int b = 0; b < 4; b++)
       key[1 + 4 * i + (size_t) b] =
           static_cast<char> (inputs[i] >> (8 * b));
+  // With classes a copy is shared only among gates with the same
+  // dependencies and the same excepted variables: its dependencies are
+  // then what every one of them would give it.
+  const bool inherit = e.classes && e.base != no_var;
+  if (inherit) {
+    const uint64_t words[2] = {prefix.cones.klass (e.base),
+                               e.base_exclusion};
+    key.append (reinterpret_cast<const char *> (words), sizeof words);
+  }
   const auto [it, fresh] = e.table.try_emplace (std::move (key), no_var);
   if (!fresh)
     return 2 + mk_lit (it->second).x;
@@ -404,7 +428,7 @@ uint32_t Internal::expansion_gate (bool conjunction,
     // gates and copies have their dependencies listed.
     if (prefix.vars[u].decision && u < e.original_vars)
       bound = std::max (bound, u + 1);
-    else {
+    else if (!inherit) {
       const Dependencies d = prefix.cones[u];
       bound = std::max (bound, d.bound);
       e.extra.insert (e.extra.end (), d.extra.begin (), d.extra.end ());
@@ -417,7 +441,10 @@ uint32_t Internal::expansion_gate (bool conjunction,
   std::erase_if (e.extra, [bound] (Var u) { return u < bound; });
   const Var v =
       add_var (Quant::Exists, false, static_cast<int> (prefix.size ()) + 1);
-  prefix.set_dependencies (v, bound, e.extra);
+  if (inherit)
+    prefix.cones.inherit (v, e.base, e.base_exclusion);
+  else
+    prefix.set_dependencies (v, bound, e.extra);
   size_watches ();
   it->second = v;
   stats.expandvars++;
@@ -504,6 +531,14 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
         if (merged[i] == 2)
           r.extra.push_back (e.universals[i]);
       r.dependent = first > 0 || !r.extra.empty ();
+      if (e.classes) {
+        std::vector<Var> vars;
+        for (size_t i = first; i < merged.size (); i++)
+          if (merged[i] != 2)
+            vars.push_back (e.universals[i]);
+        r.exclusion = expansion_exclusion (vars);
+        r.extra.clear ();
+      }
       r.assignment = std::move (merged);
       e.restrictions.push_back (std::move (r));
     }
@@ -546,7 +581,10 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
   const bool dependent = r.dependent;
   const Var c =
       add_var (Quant::Exists, true, static_cast<int> (prefix.size ()) + 1);
-  prefix.set_dependencies (c, r.bound, r.extra);
+  if (e.classes)
+    prefix.cones.inherit (c, input, r.exclusion);
+  else
+    prefix.set_dependencies (c, r.bound, r.extra);
   size_watches ();
   it->second = c;
   stats.expandvars++;
@@ -580,12 +618,20 @@ Ref Internal::expand () {
   assert (!decision_level () && propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
   if (opts.expandkeep &&
-      e.live * 100 > (int64_t) e.original_vars * opts.expandkeep)
+      e.live * 100 > (int64_t) e.original_vars * opts.expandkeep &&
+      e.live > e.sweep_at)
     forget_expansions ();
   std::vector<uint64_t> premises;
   const auto expand_one = [&] (const std::string &assignment) {
     stats.expansions++;
     e.left_cache.clear ();
+    if (e.classes) {
+      e.assigned_vars.clear ();
+      for (size_t i = 0; i < assignment.size (); i++)
+        if (assignment[i] != 2)
+          e.assigned_vars.push_back (e.universals[i]);
+      e.class_exclusion.clear ();
+    }
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
     e.used.push_back (0);
@@ -627,7 +673,23 @@ Ref Internal::expand () {
       if (proof)
         e.codes = e.scratch;
       e.fresh = false;
+      e.base = gate.out;
+      if (e.classes) {
+        // The assigned variables the gate depends on: the same set for
+        // all gates with these dependencies.
+        const auto [it, first] = e.class_exclusion.try_emplace (
+            prefix.cones.klass (gate.out), 0);
+        if (first) {
+          std::vector<Var> vars;
+          for (const Var u : e.assigned_vars)
+            if (prefix.depends (gate.out, u))
+              vars.push_back (u);
+          it->second = expansion_exclusion (vars);
+        }
+        e.base_exclusion = it->second;
+      }
       e.value[g] = expansion_gate (gate.conjunction, e.scratch);
+      e.base = no_var;
       if (proof)
         prove_copy (g, assignment, e.value[g], e.fresh);
     }
@@ -870,20 +932,21 @@ void Internal::forget_expansions () {
   for (uint32_t x = 0; x < expansions; x++)
     if (!e.dropped[x])
       ranked.push_back (x);
-  const auto rank = [&] (uint32_t x) {
-    return x >= e.swept ? UINT64_MAX : (uint64_t) e.used[x];
-  };
+  // The expansions made since the last sweep have had no chance to be
+  // used and stay; of the older ones those used most, up to the target.
   std::stable_sort (
       ranked.begin (), ranked.end (),
-      [&] (uint32_t x, uint32_t y) { return rank (x) > rank (y); });
+      [&] (uint32_t x, uint32_t y) { return e.used[x] > e.used[y]; });
   const int64_t target = (int64_t) e.original_vars * opts.expandkeep / 200;
   std::vector<uint8_t> keep_expansion (expansions, 0);
   int64_t kept = 0;
   for (const uint32_t x : ranked) {
-    if (kept && kept + size[x] > target)
-      break;
-    keep_expansion[x] = 1;
-    kept += size[x];
+    if (x >= e.swept)
+      keep_expansion[x] = 1;
+    else if (e.used[x] && kept + size[x] <= target) {
+      keep_expansion[x] = 1;
+      kept += size[x];
+    }
   }
   // Kept: the variables of kept expansions and what they are computed
   // from (inputs have smaller indices), and assigned variables.
@@ -907,7 +970,6 @@ void Internal::forget_expansions () {
         keep[u - e.original_vars] = 1;
   }
   int64_t forgotten = 0;
-  bool inputs = false;
   for (size_t i = 0; i < added; i++) {
     if (e.forgotten[i] || keep[i])
       continue;
@@ -922,7 +984,6 @@ void Internal::forget_expansions () {
         heap.remove (v);
       prefix.block (v).unassigned--;
       prefix.vars[v].decision = false;
-      inputs = true;
     } else if (proof && e.definition[i]) {
       const uint32_t clauses = e.gates[e.gate_of[v] - 1].size + 1;
       for (uint32_t k = 0; k < clauses; k++)
@@ -930,14 +991,30 @@ void Internal::forget_expansions () {
       e.definition[i] = 0;
     }
   }
-  int64_t dropped = 0;
+  // An expansion that was never used is not made again; one that was may
+  // be.  If most of the expansions that had their chance (made before
+  // the last sweep) were never used, expansions are asked for half as
+  // often from now on, and twice as often again otherwise.
+  int64_t dropped = 0, old = 0, cold = 0;
   for (uint32_t x = 0; x < expansions; x++) {
+    if (!e.dropped[x] && x < e.swept) {
+      old++;
+      cold += e.used[x] == 0;
+    }
+    const bool was_used = e.used[x] != 0;
     e.used[x] /= 2;
     if (e.dropped[x] || keep_expansion[x])
       continue;
     e.dropped[x] = 1;
     dropped++;
-    e.expanded.erase (e.assignments[x]);
+    if (was_used)
+      e.expanded.erase (e.assignments[x]);
+  }
+  if (old) {
+    if (2 * cold > old)
+      e.interval = std::min<int64_t> (2 * e.interval, 1 << 20);
+    else
+      e.interval = std::max<int64_t> (opts.expandint, e.interval / 2);
   }
   e.swept = static_cast<uint32_t> (expansions);
   if (forgotten) {
@@ -962,20 +1039,26 @@ void Internal::forget_expansions () {
         if (hit)
           mark_garbage (ref);
       }
+    for (auto *lists : {&irredundant, &redundant})
+      std::erase_if ((*lists)[index (Kind::Clause)], [&] (Ref ref) {
+        return deref (arena, ref).garbage ();
+      });
     e.queue.clear ();
     e.queue_blocked.clear ();
-    // A dependency on a variable that is never assigned again would keep
-    // its variable waiting for ever.
-    if (opts.dl && inputs)
-      reset_dependencies ();
+    // Learnt dependencies stay: a copy is only ever the variable that
+    // waits (it is existential and occurs in no cube), so none waits for
+    // a forgotten one, and one that is woken is not decided ('decide').
   }
   e.live -= forgotten;
+  // What is left cannot be forgotten now: not before half as much again.
+  e.sweep_at = e.live + e.live / 2;
   stats.expandforgotten += forgotten;
   stats.expanddropped += dropped;
   PHASE ("forget", stats.expandsweeps,
-         "dropped %" PRId64 " of %zu expansions, forgot %" PRId64
-         " variables, %" PRId64 " live",
-         dropped, ranked.size (), forgotten, e.live);
+         "dropped %" PRId64 " of %zu expansions (%" PRId64 " of %" PRId64
+         " older ones never used), forgot %" PRId64 " variables, %" PRId64
+         " live, interval %" PRId64,
+         dropped, ranked.size (), cold, old, forgotten, e.live, e.interval);
   if (collecting ())
     garbage_collect ();
 }

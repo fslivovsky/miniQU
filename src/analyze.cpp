@@ -96,12 +96,27 @@ void Internal::analyze_q (Ref conflict) {
   // if it is in the resolvent ('seen'; secondary literals never leave it)
   // on the pivot level or above.
   const bool cones = prefix.has_cones ();
+  Var witness = no_var; // a blocked variable the last one asked depends on
   const auto depends_on_blocked = [&] (Var v) {
     if (!cones)
       return v > blocked;
     if (blocked == no_var)
       return false;
     const Dependencies &d = prefix.cones[v];
+    if (prefix.cones.exclusion (v)) {
+      // A copy (expand.cpp): the leftmost blocked variable may be one it
+      // does not depend on, so every blocked literal is looked at.
+      for (const Lit l : analyzed) {
+        const Var u = var (l);
+        if (seen[u] && !prefix.is_primary (kind, u) &&
+            level (u) >= pivot_level && prefix.depends (v, u)) {
+          witness = u;
+          return true;
+        }
+      }
+      return false;
+    }
+    witness = blocked;
     if (blocked < d.bound)
       return true;
     for (Var u : d.extra)
@@ -179,9 +194,11 @@ void Internal::analyze_q (Ref conflict) {
         fatal ("internal error: decision %u in the way of reducing %u "
                "without dependency learning",
                pivot + 1, blocked + 1);
-      assert (blocked < pivot && level (blocked) >= level (pivot));
+      if (!cones || !depends_on_blocked (pivot))
+        witness = blocked;
+      assert (witness < pivot && level (witness) >= level (pivot));
       clear_analyzed ();
-      learn_dependency (pivot, blocked);
+      learn_dependency (pivot, witness);
       return;
     }
     assert (var (deref (arena, reason)[0]) == pivot);

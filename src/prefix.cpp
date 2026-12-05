@@ -53,6 +53,7 @@ size_t Prefix::reduced_size (std::span<const Lit> lits, Kind kind) const {
 }
 
 void Cones::init (Var vars) {
+  excluded.assign (vars, 0);
   bounds.resize (vars);
   for (Var u = 0; u < vars; u++)
     bounds[u] = u;
@@ -105,15 +106,32 @@ void Prefix::set_dependencies (Var v, Var bound,
 void Prefix::qreduce_cones (std::vector<Lit> &lits, Kind kind) const {
   Var bound = 0;
   bool primary = false;
+  // The primary variables with an exclusion, by their set: the largest
+  // bound of each.  A clause has few sets.
+  cone_classes.clear ();
   for (Lit l : lits) {
     const Var v = var (l);
     if (!is_primary (kind, v))
       continue;
     primary = true;
     const Dependencies &d = cones[v];
-    bound = std::max (bound, d.bound);
+    const uint32_t set = cones.exclusion (v);
+    if (!set) {
+      bound = std::max (bound, d.bound);
+      for (Var u : d.extra)
+        cone_marks[u] = 1;
+      continue;
+    }
+    auto it = cone_classes.begin ();
+    while (it != cone_classes.end () && it->first != set)
+      ++it;
+    if (it == cone_classes.end ())
+      cone_classes.emplace_back (set, d.bound);
+    else
+      it->second = std::max (it->second, d.bound);
     for (Var u : d.extra)
-      cone_marks[u] = 1;
+      if (!cones.excludes (set, u))
+        cone_marks[u] = 1;
   }
   if (!primary) {
     lits.clear ();
@@ -123,7 +141,12 @@ void Prefix::qreduce_cones (std::vector<Lit> &lits, Kind kind) const {
   // literals stay, so they are cleared from the result.
   std::erase_if (lits, [&] (Lit l) {
     const Var v = var (l);
-    return !is_primary (kind, v) && v >= bound && !cone_marks[v];
+    if (is_primary (kind, v) || v < bound || cone_marks[v])
+      return false;
+    for (const auto &[set, below] : cone_classes)
+      if (v < below && !cones.excludes (set, v))
+        return false;
+    return true;
   });
   for (Lit l : lits)
     if (is_primary (kind, var (l)))

@@ -3,6 +3,7 @@
 
 #include "lit.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -49,6 +50,11 @@ class Cones {
   // is at offset 0.
   std::vector<Var> pool{0};
   std::unordered_multimap<uint64_t, uint32_t> known; // hash -> offset
+  // Exclusions ('inherit'): per variable the index of a set of secondary
+  // variables it does not depend on whatever bound and list say, 0 for
+  // none; the sets as bits per variable.
+  std::vector<uint32_t> excluded;
+  std::vector<std::vector<uint64_t>> sets{{}};
 
   uint32_t intern (std::span<const Var> extra);
 
@@ -61,6 +67,34 @@ public:
   void add_var () {
     bounds.push_back (static_cast<Var> (bounds.size ()));
     offsets.push_back (0);
+    excluded.push_back (0);
+  }
+  // A set of secondary variables, for 'inherit'.
+  uint32_t add_set (std::span<const Var> vars) {
+    std::vector<uint64_t> bits;
+    for (const Var u : vars) {
+      if (bits.size () <= u / 64)
+        bits.resize (u / 64 + 1, 0);
+      bits[u / 64] |= uint64_t{1} << (u % 64);
+    }
+    sets.push_back (std::move (bits));
+    return static_cast<uint32_t> (sets.size () - 1);
+  }
+  // 'v' depends on what 'base' depends on, except the variables of 'set'
+  // (expand.cpp: the copy of 'base' under an assignment of them).
+  void inherit (Var v, Var base, uint32_t set) {
+    bounds[v] = bounds[base];
+    offsets[v] = offsets[base];
+    excluded[v] = set;
+  }
+  uint32_t exclusion (Var v) const { return excluded[v]; }
+  bool excludes (uint32_t set, Var u) const {
+    const std::vector<uint64_t> &bits = sets[set];
+    return u / 64 < bits.size () && (bits[u / 64] >> (u % 64) & 1);
+  }
+  // Variables with the same bound and list have the same value.
+  uint64_t klass (Var v) const {
+    return static_cast<uint64_t> (bounds[v]) << 32 | offsets[v];
   }
   void set (Var v, Var bound, std::span<const Var> extra);
   Dependencies operator[] (Var v) const {
@@ -77,6 +111,18 @@ struct Prefix {
   // 'cones[v].bound' is 'v' for the variables that were not.
   Cones cones;
   mutable std::vector<uint8_t> cone_marks; // scratch of 'qreduce'
+  mutable std::vector<std::pair<uint32_t, Var>> cone_classes; // the same
+
+  // Whether the primary variable 'v' depends on the secondary variable
+  // 'u' (with cones).
+  bool depends (Var v, Var u) const {
+    const Dependencies d = cones[v];
+    if (u >= d.bound &&
+        std::find (d.extra.begin (), d.extra.end (), u) == d.extra.end ())
+      return false;
+    const uint32_t set = cones.exclusion (v);
+    return !set || !cones.excludes (set, u);
+  }
 
   bool has_cones () const { return !cones.empty (); }
   void set_dependencies (Var, Var bound, std::span<const Var> extra);
