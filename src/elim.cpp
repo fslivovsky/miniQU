@@ -157,7 +157,7 @@ bool Internal::eliminating () const {
 
 // E1.  Only valid inside a round ('pending' is sized there).
 bool Internal::elim_candidate (Var v) const {
-  if (prefix.vars[v].decision || ftab[v].eliminated)
+  if (prefix.vars[v].decision || ftab[v].eliminated || ftab[v].frozen)
     return false;
   if (val (mk_lit (v)) || eliminator.pending[v])
     return false;

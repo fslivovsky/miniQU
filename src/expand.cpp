@@ -579,8 +579,9 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
     return 2 + mk_lit (it->second, sign (l)).x;
   const Expander::Restriction &r = e.restrictions[id];
   const bool dependent = r.dependent;
-  const Var c =
-      add_var (Quant::Exists, true, static_cast<int> (prefix.size ()) + 1);
+  const Var c = add_var (Quant::Exists, opts.expanddecide,
+                         static_cast<int> (prefix.size ()) + 1);
+  ftab[c].frozen = true;
   if (e.classes)
     prefix.cones.inherit (c, input, r.exclusion);
   else

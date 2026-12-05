@@ -9,6 +9,9 @@ struct Flags {
   // Removed by bounded variable elimination ('elim.cpp'): no live
   // constraint contains the variable, and it is never assigned again.
   bool eliminated = false;
+  // Never eliminated: a copy of an input variable that is no decision
+  // variable (expand.cpp), which has no definition to restore it from.
+  bool frozen = false;
 };
 
 } // namespace miniqu

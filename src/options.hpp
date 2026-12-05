@@ -155,6 +155,9 @@ namespace miniqu {
           "root, with expandmode=1") \
   OPTION (expandint, 1, 1, 1000000000, \
           "consider every n-th clause conflict for expansion") \
+  OPTION (expanddecide, 1, 0, 1, \
+          "copies of existential input variables are decision " \
+          "variables (0: they are only assigned by propagation)") \
   OPTION (expandkeep, 0, 0, 1000000000, \
           "forget the expansions used least when the live variables " \
           "added by expansion exceed this percentage of the original " \
