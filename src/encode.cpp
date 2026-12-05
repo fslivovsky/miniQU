@@ -157,22 +157,17 @@ public:
   Encoder (const Circuit &c, Solver &s)
       : circuit (c), solver (s), n (c.variables ()) {}
 
-  // The circuit for lazy expansion, if it has the form it handles: one
-  // universal block, and no existential variable after it.
+  // The circuit for lazy expansion.
   void add_expansion () {
-    const auto &blocks = circuit.blocks ();
-    const Circuit::Block *universal = nullptr;
-    for (const Circuit::Block &b : blocks)
-      if (b.quant == Quant::Forall) {
-        if (universal)
-          return;
-        universal = &b;
-      } else if (universal)
-        return;
-    if (!universal)
+    bool any = false;
+    for (const Circuit::Block &b : circuit.blocks ())
+      if (b.quant == Quant::Forall)
+        for (int v = b.first; v <= b.last; v++) {
+          solver.expansion_universal (v);
+          any = true;
+        }
+    if (!any)
       return;
-    for (int v = universal->first; v <= universal->last; v++)
-      solver.expansion_universal (v);
     std::vector<int> inputs;
     for (int p = n + 1; p <= n + circuit.gates (); p++) {
       if (circuit.removed (p))

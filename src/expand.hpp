@@ -64,6 +64,23 @@ struct Expander {
   std::vector<std::string> assignments;
   std::vector<uint32_t> creator;
   uint32_t current = 0;
+  // Per variable: its value may depend on a universal variable (a
+  // universal input, an existential input right of one, a gate over
+  // such, or a copy that keeps some).
+  std::vector<uint8_t> var_dependent;
+  Var first_universal = no_var;
+  // Copies of existential input variables.  An input right of an
+  // assigned universal variable is replaced by a copy that depends only
+  // on the universal variables left of it that are not assigned; there
+  // is one copy per input and assignment of the variables left of it.
+  // Per variable added by expansion: the input it copies ('no_var' for a
+  // gate) and that assignment.
+  struct Origin {
+    Var input = no_var;
+    std::string assignment;
+  };
+  std::vector<Origin> origin;
+  std::unordered_map<std::string, Var> input_copies;
   Var original_vars = 0;
   int64_t considered = 0;
 };

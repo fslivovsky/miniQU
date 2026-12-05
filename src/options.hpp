@@ -135,9 +135,9 @@ namespace miniqu {
   OPTION (vivifytier, 2, 1, 3, \
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
   OPTION (expand, 0, 0, 1, \
-          "lazy expansion of the universal variables (QCIR input of the " \
-          "form exists-forall, mode 0 with conedeps, no proof; turns " \
-          "elimination off; experimental)") \
+          "lazy expansion of universal variables (QCIR input, mode 0 " \
+          "with conedeps, no proof; turns elimination off; " \
+          "experimental)") \
   OPTION (expandmode, 0, 0, 3, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \

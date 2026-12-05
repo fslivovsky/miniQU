@@ -37,10 +37,15 @@
 // rounds of elimination and vivification.  'expandmax' bounds the new
 // variables as a percentage of the original ones.
 //
-// Restrictions of this version: one block of universal input variables
-// with no existential input variable after it, mode 0 with cones, no proof
-// and no internal checker; elimination is off while expansion is on (it
-// would have to keep every variable a later copy may refer to).
+// Any prefix.  An existential input variable right of an assigned
+// universal variable is replaced by a copy as well ('expansion_input'): a
+// new decision variable for the value the input takes when the universal
+// variables left of it have the assigned values, which depends on the
+// ones among them that are not assigned.
+//
+// Restrictions of this version: mode 0 with cones, no proof and no
+// internal checker; elimination is off while expansion is on (it would
+// have to keep every variable a later copy may refer to).
 
 #include "internal.hpp"
 
@@ -59,8 +64,17 @@ void Internal::init_expand () {
   e.original_vars = vars;
   e.gate_of.assign (vars, 0);
   e.universal_of.assign (vars, -1);
-  for (size_t i = 0; i < e.universals.size (); i++)
+  std::sort (e.universals.begin (), e.universals.end ());
+  e.first_universal = e.universals[0];
+  e.var_dependent.assign (vars, 0);
+  for (size_t i = 0; i < e.universals.size (); i++) {
     e.universal_of[e.universals[i]] = static_cast<int32_t> (i);
+    e.var_dependent[e.universals[i]] = 1;
+  }
+  // An existential input right of a universal variable depends on it.
+  for (Var v = e.first_universal; v < vars; v++)
+    if (prefix.vars[v].decision && prefix.quant (v) == Quant::Exists)
+      e.var_dependent[v] = 1;
   for (size_t g = 0; g < e.gates.size (); g++)
     e.gate_of[e.gates[g].out] = static_cast<uint32_t> (g + 1);
   // Gates that depend on a universal variable, inputs first.
@@ -79,20 +93,20 @@ void Internal::init_expand () {
       bool ready = true, dependent = false;
       for (uint32_t i = 0; i < gate.size; i++) {
         const Var v = var (e.inputs[gate.offset + i]);
-        if (e.universal_of[v] >= 0)
-          dependent = true;
-        else if (const uint32_t h = e.gate_of[v]) {
+        if (const uint32_t h = e.gate_of[v]) {
           if (!done[h - 1]) {
             ready = false;
             stack.push_back (h - 1);
           } else if (e.dependent[h - 1])
             dependent = true;
-        }
+        } else if (e.var_dependent[v])
+          dependent = true;
       }
       if (!ready)
         continue;
       done[g] = 1;
       e.dependent[g] = dependent;
+      e.var_dependent[gate.out] = dependent;
       if (dependent)
         e.order.push_back (g);
       stack.pop_back ();
@@ -279,12 +293,16 @@ uint32_t Internal::expansion_gate (bool conjunction,
       dependent = true;
       continue;
     }
-    const Dependencies d = prefix.cones[u];
-    bound = std::max (bound, prefix.vars[u].decision ? u + 1 : d.bound);
-    if (!prefix.vars[u].decision)
+    // An original input depends on the universal variables left of it;
+    // gates and copies have their dependencies listed.
+    if (prefix.vars[u].decision && u < e.original_vars)
+      bound = std::max (bound, u + 1);
+    else {
+      const Dependencies d = prefix.cones[u];
+      bound = std::max (bound, d.bound);
       e.extra.insert (e.extra.end (), d.extra.begin (), d.extra.end ());
-    if (const uint32_t g = e.gate_of[u])
-      dependent |= e.dependent[g - 1] != 0;
+    }
+    dependent |= e.var_dependent[u] != 0;
   }
   std::sort (e.extra.begin (), e.extra.end ());
   e.extra.erase (std::unique (e.extra.begin (), e.extra.end ()),
@@ -299,6 +317,8 @@ uint32_t Internal::expansion_gate (bool conjunction,
   // The copy is a gate like the others: a later expansion copies it if
   // it depends on a universal variable that expansion assigns.
   e.creator.push_back (e.current);
+  e.origin.emplace_back ();
+  e.var_dependent.push_back (dependent);
   e.gate_of.push_back (static_cast<uint32_t> (e.gates.size () + 1));
   e.universal_of.push_back (-1);
   e.gates.push_back (ExpandGate{v, conjunction,
@@ -328,6 +348,61 @@ uint32_t Internal::expansion_gate (bool conjunction,
   }
   add_expansion_clause (clause);
   return 2 + out.x;
+}
+
+// The existential input (or copy of one) of the literal 'l' under an
+// assignment of universal variables (a byte per universal variable; 2:
+// not assigned): the literal itself unless a universal variable left of
+// the input is newly assigned, and then the copy of the input for the
+// assignment of the variables left of it, created here if it is new.  The
+// copy is a decision variable that depends on the universal variables left
+// of the input that are still not assigned.
+uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
+  Expander &e = expander;
+  const Var v = var (l);
+  const bool copy = v >= e.original_vars;
+  const Var input = copy ? e.origin[v - e.original_vars].input : v;
+  assert (input != no_var);
+  // The universal variables left of the input.
+  const size_t left = static_cast<size_t> (
+      std::lower_bound (e.universals.begin (), e.universals.end (), input) -
+      e.universals.begin ());
+  std::string merged = copy ? e.origin[v - e.original_vars].assignment
+                            : std::string (left, 2);
+  bool changed = false;
+  for (size_t i = 0; i < left; i++)
+    if (merged[i] == 2 && assignment[i] != 2) {
+      merged[i] = static_cast<char> (assignment[i]);
+      changed = true;
+    }
+  if (!changed)
+    return 2 + l.x;
+  std::string key = std::to_string (input) + ':' + merged;
+  const auto [it, fresh] = e.input_copies.try_emplace (std::move (key), no_var);
+  if (!fresh)
+    return 2 + mk_lit (it->second, sign (l)).x;
+  // It depends on everything below the first assigned universal variable
+  // and on the open ones after it.
+  size_t first = 0;
+  while (merged[first] == 2)
+    first++;
+  e.extra.clear ();
+  for (size_t i = first + 1; i < left; i++)
+    if (merged[i] == 2)
+      e.extra.push_back (e.universals[i]);
+  const bool dependent = first > 0 || !e.extra.empty ();
+  const Var c = add_var (Quant::Exists, true,
+                         static_cast<int> (prefix.size ()) + 1);
+  prefix.set_dependencies (c, e.universals[first], e.extra);
+  size_watches ();
+  it->second = c;
+  stats.expandvars++;
+  e.creator.push_back (e.current);
+  e.origin.push_back ({input, std::move (merged)});
+  e.var_dependent.push_back (dependent);
+  e.gate_of.push_back (0);
+  e.universal_of.push_back (-1);
+  return 2 + mk_lit (c, sign (l)).x;
 }
 
 // Adds the copies of the circuit under the waiting assignments; returns a
@@ -360,6 +435,9 @@ Ref Internal::expand () {
         c = assignment[(size_t) u] ? 1 : 0;
       } else if (const uint32_t g = e.gate_of[v]; g && e.touched[g - 1])
         c = e.value[g - 1];
+      else if (!g && e.var_dependent[v])
+        return expansion_input (
+            l, reinterpret_cast<const uint8_t *> (assignment.data ()));
       else
         return 2 + l.x;
       return sign (l) ? c ^ 1 : c;
@@ -430,6 +508,10 @@ uint32_t Internal::fanin_copy (Lit l) {
       return true;
     }
     const uint32_t g = e.gate_of[v];
+    if (!g && e.var_dependent[v]) {
+      c = expansion_input (k, e.assigned.data ());
+      return true;
+    }
     if (!g || !e.dependent[g - 1]) {
       c = 2 + k.x;
       return true;
