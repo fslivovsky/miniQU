@@ -230,6 +230,16 @@ option. `ex08`, `ex55`, `ex87` and one `i2c` instance were not solved in
 copies: the search is then SAT solving, and that is where the time goes
 (more than a million conflicts for 30 expansions).
 
+*Variants.* On the 117 instances of the benchmark set that have this form
+(60 s, one seed, local) the default solves 56 and `--expand` 75, with none
+lost: CM 1 to 6 of 7, DWs 0 to 4, hadw 11 to 15, SR 1 to 3, and klieber, CM,
+SR and JP 16 to 50 times faster. A first partial version (only the
+universal variables of the learnt clause before reduction; every earlier
+copy and every asserted output copied again by each later expansion) solved
+43: each expansion copied most of what the earlier ones had built, hundreds
+of thousands of variables after 20 to 40 expansions. It was removed.
+`--expandmode=1` is the bounded form of the same idea (see `expand.cpp`).
+
 *Tested.* `tests/fuzz_expand.sh`: 1000 synthesis-style instances
 (`tests/qcir_synth.py`), three option sets, sanitizer build; the verdicts
 agree with the solver without expansion, and about 80% of the runs expand.

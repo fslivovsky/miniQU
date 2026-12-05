@@ -165,6 +165,10 @@ void Internal::analyze_q (Ref conflict) {
           remaining += seen[v] && prefix.is_primary (kind, v) &&
                        depends_on_blocked (v);
         }
+        // Gates are in the way of reducing this clause: expansion can
+        // instantiate it as it is (expand.cpp).
+        if (remaining && opts.expandmode && kind == Kind::Clause)
+          note_blocked_clause ();
         continue;
       }
     }
@@ -192,8 +196,6 @@ void Internal::analyze_q (Ref conflict) {
     if (seen[var (l)])
       derived.push_back (l);
   clear_analyzed ();
-  if (opts.expandmode && kind == Kind::Clause)
-    note_reduced_universals ();
   learn (kind, asserting);
 }
 

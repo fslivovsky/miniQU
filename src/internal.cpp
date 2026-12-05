@@ -120,7 +120,8 @@ void Internal::search () {
       // At the root, like the rounds below (expand.cpp).
       if (decision_level ())
         backtrack (0);
-      else if (const Ref root_conflict = expand ();
+      else if (const Ref root_conflict =
+                   opts.expandmode ? expand_clauses () : expand ();
                root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (eliminating ()) {

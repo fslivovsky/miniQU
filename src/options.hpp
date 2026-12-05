@@ -139,9 +139,12 @@ namespace miniqu {
           "form exists-forall, mode 0 with conedeps, no proof; turns " \
           "elimination off; experimental)") \
   OPTION (expandmode, 0, 0, 1, \
-          "what expansion instantiates: 0=all universal variables (the " \
-          "values at the conflict, else saved phases), 1=those in the " \
-          "learnt clause before reduction") \
+          "0=copy the circuit under all universal variables and assert " \
+          "its output, 1=copy what the blocking gates of a learnt clause " \
+          "are computed from and assert the instantiated clause") \
+  OPTION (expandbatch, 50, 1, 1000000000, \
+          "clauses waiting for expansion that force a return to the " \
+          "root, with expandmode=1") \
   OPTION (expandint, 1, 1, 1000000000, \
           "consider every n-th clause conflict for expansion") \
   OPTION (expandmax, 1000, 0, 1000000000, \

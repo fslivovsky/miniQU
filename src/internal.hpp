@@ -283,7 +283,9 @@ struct Internal {
   // expand.cpp
   void init_expand ();
   void note_counterexample (Ref conflict);
-  void note_reduced_universals ();
+  void note_blocked_clause ();
+  [[nodiscard]] Ref expand_clauses ();
+  uint32_t fanin_copy (Lit);
   bool expansion_wanted ();
   bool expanding () const;
   [[nodiscard]] Ref expand ();

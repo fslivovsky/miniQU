@@ -47,8 +47,16 @@ struct Expander {
   // Structural hashing of the copies: kind and sorted input codes.
   std::unordered_map<std::string, Var> table;
   // Assignments, a byte per universal variable: 0, 1, or 2 if it is not
-  // assigned (partial expansion, 'expandmode' 1).
+  // assigned.
   std::unordered_set<std::string> expanded;
+  // 'expandmode' 1: the clauses waiting to be instantiated, the values of
+  // the universal variables of the one being instantiated (2: none), and
+  // per gate the pass in which 'value' was computed.
+  std::vector<std::vector<Lit>> queue;
+  std::vector<uint8_t> assigned;
+  std::vector<uint32_t> stamp;
+  uint32_t pass = 0;
+  std::vector<uint32_t> stack;
   std::string pending;                      // the next one; empty: none
   Var original_vars = 0;
   int64_t considered = 0;

@@ -20,6 +20,16 @@
 // because o_mu depends on no universal variable.  Only the clause side
 // changes; cubes never contain a copy.
 //
+// The above is 'expandmode' 0.  With 'expandmode' 1 a learnt clause is
+// instantiated instead of the whole formula: when the analysis of a clause
+// conflict has found the asserting literal but gate literals still depend
+// on universal literals of the resolvent, the resolvent K is kept; at the
+// root its universal literals are dropped and each gate literal that
+// depends on one is replaced by the copy of its gate under their values.
+// Only the gates those gates are computed from are copied (their fan-in),
+// a copy keeps the universal variables that K does not assign and depends
+// on them, and copies are gates that later clauses can copy again.
+//
 // When.  A clause conflict above the root happened under some values of
 // U: the current ones, completed by the saved phases.  Every
 // 'expandint'-th such conflict whose assignment has not been expanded
@@ -92,6 +102,8 @@ void Internal::init_expand () {
     visit (g);
   e.value.assign (e.gates.size (), 0);
   e.touched.assign (e.gates.size (), 0);
+  e.stamp.assign (e.gates.size (), 0);
+  e.assigned.assign (e.universals.size (), 2);
   e.roots = {e.output};
   e.ready = true;
   VERBOSE (1, "expansion of %zu universal variables, %zu of %zu gates "
@@ -130,32 +142,34 @@ void Internal::note_counterexample (Ref conflict) {
   e.pending = std::move (assignment);
 }
 
-// 'expandmode' 1, for the clause in 'derived' before its reduction: the
-// universal variables in it are the ones the analysis had to get rid of,
-// and the conflict used no others, so the copy under their values alone
-// has the same conflict without them.  The copy keeps the other universal
-// variables and depends on them.
-void Internal::note_reduced_universals () {
+// 'expandmode' 1, from the analysis of a clause conflict when it has found
+// the asserting literal and gate literals of the resolvent depend on
+// universal literals that have to be reduced: the resolvent is in
+// 'analyzed' (the literals whose variable is 'seen').
+void Internal::note_blocked_clause () {
   Expander &e = expander;
-  if (!e.ready)
+  if (!e.ready || !decision_level ())
     return;
-  bool any = false;
-  for (const Lit l : derived)
-    if (e.universal_of[var (l)] >= 0) {
-      any = true;
-      break;
-    }
-  if (!any || !expansion_wanted ())
+  if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
+      (int64_t) e.original_vars * opts.expandmax)
     return;
-  std::string assignment (e.universals.size (), 2);
-  for (const Lit l : derived)
-    if (const int32_t u = e.universal_of[var (l)]; u >= 0)
-      assignment[(size_t) u] = sign (l); // the literal is false
-  if (!e.expanded.count (assignment))
-    e.pending = std::move (assignment);
+  if (e.considered++ % opts.expandint)
+    return;
+  e.queue.emplace_back ();
+  for (const Lit l : analyzed)
+    if (seen[var (l)])
+      e.queue.back ().push_back (l);
 }
 
-bool Internal::expanding () const { return !expander.pending.empty (); }
+// With 'expandmode' 1 the waiting clauses are instantiated when the search
+// is at the root anyway, or when 'expandbatch' of them wait.
+bool Internal::expanding () const {
+  if (!opts.expandmode)
+    return !expander.pending.empty ();
+  const size_t waiting = expander.queue.size ();
+  return waiting && (!decision_level () ||
+                     waiting >= (size_t) opts.expandbatch);
+}
 
 // A clause of at least two literals over existing variables, at the root.
 void Internal::add_expansion_clause (std::vector<Lit> &lits) {
@@ -238,7 +252,9 @@ uint32_t Internal::expansion_gate (bool conjunction,
   for (const uint32_t c : inputs)
     e.inputs.push_back (Lit{c - 2});
   e.dependent.push_back (dependent);
-  e.value.push_back (0);
+  // Under the assignment being expanded the copy is itself.
+  e.value.push_back (2 + mk_lit (v).x);
+  e.stamp.push_back (e.pass);
   e.touched.push_back (0);
   if (dependent)
     e.order.push_back (static_cast<uint32_t> (e.gates.size () - 1));
@@ -327,6 +343,135 @@ Ref Internal::expand () {
   }
   for (size_t k = 0; k < gates_before; k++)
     e.touched[e.order[k]] = 0;
+  if (status != Status::Unknown) {
+    simplifier.units.clear ();
+    return Ref::none;
+  }
+  return add_root_units ();
+}
+
+// 'expandmode' 1.  The literal 'l' under the universal values in
+// 'expander.assigned': a constant, the literal itself, or the copy of its
+// gate, made here together with the copies of the gates it is computed
+// from that depend on an assigned variable (its fan-in, not the gates it
+// feeds).  Codes as in 'Expander::value'.
+uint32_t Internal::fanin_copy (Lit l) {
+  Expander &e = expander;
+  const auto known = [&] (Lit k, uint32_t &c) {
+    const Var v = var (k);
+    if (const int32_t u = e.universal_of[v]; u >= 0) {
+      const uint8_t a = e.assigned[(size_t) u];
+      c = a == 2 ? 2 + k.x : ((a ? 1u : 0u) ^ (sign (k) ? 1u : 0u));
+      return true;
+    }
+    const uint32_t g = e.gate_of[v];
+    if (!g || !e.dependent[g - 1]) {
+      c = 2 + k.x;
+      return true;
+    }
+    if (e.stamp[g - 1] != e.pass)
+      return false;
+    c = sign (k) ? e.value[g - 1] ^ 1 : e.value[g - 1];
+    return true;
+  };
+  uint32_t result;
+  if (known (l, result))
+    return result;
+  e.stack.assign (1, e.gate_of[var (l)] - 1);
+  while (!e.stack.empty ()) {
+    const uint32_t g = e.stack.back ();
+    // By value: 'expansion_gate' appends to 'gates' and 'inputs'.
+    const ExpandGate gate = e.gates[g];
+    bool ready = true, changed = false;
+    e.scratch.clear ();
+    for (uint32_t i = 0; i < gate.size; i++) {
+      const Lit k = e.inputs[gate.offset + i];
+      uint32_t c;
+      if (!known (k, c)) {
+        ready = false;
+        e.stack.push_back (e.gate_of[var (k)] - 1);
+        continue;
+      }
+      changed |= c != 2 + k.x;
+      e.scratch.push_back (c);
+    }
+    if (!ready)
+      continue;
+    e.stack.pop_back ();
+    const uint32_t value = changed
+                               ? expansion_gate (gate.conjunction, e.scratch)
+                               : 2 + mk_lit (gate.out).x;
+    e.value[g] = value;
+    e.stamp[g] = e.pass;
+  }
+  const bool ok = known (l, result);
+  assert (ok);
+  (void) ok;
+  return result;
+}
+
+// Instantiates the waiting clauses.  For a clause K over existential
+// variables and universal literals 'not nu': the gates of K that depend on
+// a variable of nu are replaced by their copies under nu, and the literals
+// of nu are dropped.  The result follows from K and the definitions of
+// the copies by resolution, and 'not nu' is reduced because no copy
+// depends on its variables.  Returns a root conflict or 'Ref::none'.
+Ref Internal::expand_clauses () {
+  PROFILE_SCOPE (expand);
+  Expander &e = expander;
+  assert (!decision_level () && propagated == trail.size ());
+  assert (e.ready && simplifier.units.empty ());
+  std::vector<Lit> &clause = e.clause;
+  std::vector<Lit> instance;
+  for (const std::vector<Lit> &lits : e.queue) {
+    if (status != Status::Unknown)
+      break;
+    if (++e.pass == 0) { // wrapped around
+      std::fill (e.stamp.begin (), e.stamp.end (), 0);
+      e.pass = 1;
+    }
+    for (const Lit l : lits)
+      if (const int32_t u = e.universal_of[var (l)]; u >= 0)
+        e.assigned[(size_t) u] = sign (l); // the literal is false
+    stats.expansions++;
+    instance.clear ();
+    bool satisfied = false;
+    for (const Lit l : lits) {
+      if (e.universal_of[var (l)] >= 0)
+        continue;
+      const uint32_t c = fanin_copy (l);
+      if (c == 1)
+        satisfied = true;
+      else if (c >= 2)
+        instance.push_back (Lit{c - 2});
+    }
+    for (const Lit l : lits)
+      if (const int32_t u = e.universal_of[var (l)]; u >= 0)
+        e.assigned[(size_t) u] = 2;
+    std::sort (instance.begin (), instance.end ());
+    instance.erase (std::unique (instance.begin (), instance.end ()),
+                    instance.end ());
+    for (size_t i = 1; i < instance.size (); i++)
+      satisfied |= instance[i] == ~instance[i - 1];
+    if (satisfied)
+      continue;
+    // A copy can be a universal literal that was not assigned (a gate of
+    // one remaining input), so the instance may still need reduction.
+    prefix.qreduce (instance, Kind::Clause);
+    if (instance.empty ()) {
+      next_id++;
+      found_empty (Kind::Clause);
+    } else if (instance.size () == 1) {
+      if (val (instance[0]) > 0)
+        continue;
+      stats.expandunits++;
+      simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
+    } else {
+      clause = instance;
+      add_expansion_clause (clause);
+    }
+  }
+  e.queue.clear ();
   if (status != Status::Unknown) {
     simplifier.units.clear ();
     return Ref::none;
