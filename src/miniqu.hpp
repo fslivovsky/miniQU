@@ -42,10 +42,13 @@ public:
   // variables: the universal variables to instantiate, each gate by the
   // variable that stands for it in clauses, and the output literal.  After
   // the last 'add_var' and before the first 'add_original'.
-  void expansion_universal (int var);
+  // With 'dual' the same for the cube side ('--expanddual'): the
+  // existential variables to instantiate, each gate by the variable that
+  // stands for it in cubes, and the negated output literal.
+  void expansion_universal (int var, bool dual = false);
   void expansion_gate (int var, bool conjunction,
-                       std::span<const int> inputs);
-  void expansion_output (int lit);
+                       std::span<const int> inputs, bool dual = false);
+  void expansion_output (int lit, bool dual = false);
 
   // Optional: the number of variables 'add_var' will be called for, so
   // that the tables per variable are allocated once at their final size

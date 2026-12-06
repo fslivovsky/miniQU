@@ -229,6 +229,11 @@ struct Internal {
   Simplifier simplifier;
   Eliminator eliminator;
   Expander expander;
+  // The cube side ('--expanddual').  While it is at work the two are
+  // swapped and 'expanding_dual' is set, so 'expander' is always the one
+  // in use.
+  Expander dual_expander;
+  bool expanding_dual = false;
   Vivifier vivifier;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
@@ -282,7 +287,11 @@ struct Internal {
 
   // expand.cpp
   void init_expand ();
+  void init_expander ();
+  void swap_expanders ();
+  void pad_other_expander ();
   void note_counterexample (Ref conflict);
+  void note_assignment ();
   void note_blocked_clause (int pivot_level);
   [[nodiscard]] Ref expand_clauses ();
   uint32_t fanin_copy (Lit);

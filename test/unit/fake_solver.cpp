@@ -64,9 +64,9 @@ bool Solver::set (std::string_view option, int value) {
 }
 
 void Solver::reserve (int) {}
-void Solver::expansion_universal (int) {}
-void Solver::expansion_gate (int, bool, std::span<const int>) {}
-void Solver::expansion_output (int) {}
+void Solver::expansion_universal (int, bool) {}
+void Solver::expansion_gate (int, bool, std::span<const int>, bool) {}
+void Solver::expansion_output (int, bool) {}
 
 void Solver::add_var (int var, Quant quant, bool decision,
                       int proof_number) {

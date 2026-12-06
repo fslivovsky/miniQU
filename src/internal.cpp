@@ -121,7 +121,9 @@ void Internal::search () {
       if (decision_level ())
         backtrack (0);
       else if (const Ref root_conflict =
-                   opts.expandmode == 1 ? expand_clauses () : expand ();
+                   opts.expandmode == 1 && dual_expander.pending.empty ()
+                       ? expand_clauses ()
+                       : expand ();
                root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (eliminating ()) {

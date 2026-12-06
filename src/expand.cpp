@@ -18,7 +18,8 @@
 // original clauses: resolving gate by gate gives (not mu or (g <-> g_mu))
 // for every gate, hence (not mu or o_mu), and all of 'not mu' is reduced
 // because o_mu depends on no universal variable.  Only the clause side
-// changes; cubes never contain a copy.
+// changes; cubes never contain a copy (the cube side has its own copies
+// with '--expanddual', see 'swap_expanders').
 //
 // The above is 'expandmode' 0.  With 'expandmode' 1 a learnt clause is
 // instantiated instead of the whole formula: when the analysis of a clause
@@ -56,9 +57,48 @@
 
 namespace miniqu {
 
+// The cube side ('--expanddual') is the clause side of the negated
+// formula: the existential variables are instantiated, a copy is a
+// universal variable defined by cubes, and a cube conflict asks for the
+// copy of the negated circuit under the values of the existential
+// variables, which ends in the unit cube of the copied output.  The same
+// code does it with the two expanders swapped: it works with the clauses
+// of the negated formula, and what it adds is negated into a cube
+// ('expanding_dual').  Always as 'expandmode' 0; no proof.
+void Internal::swap_expanders () {
+  std::swap (expander, dual_expander);
+  expanding_dual = !expanding_dual;
+}
+
+// A variable the expander in use has added is none of the other's.
+void Internal::pad_other_expander () {
+  Expander &o = dual_expander;
+  if (!o.ready)
+    return;
+  o.creator.push_back (UINT32_MAX);
+  o.origin.emplace_back ();
+  o.definition.push_back (0);
+  o.forgotten.push_back (1);
+  o.var_dependent.push_back (0);
+  o.gate_of.push_back (0);
+  o.universal_of.push_back (-1);
+}
+
 void Internal::init_expand () {
+  if (opts.expand)
+    init_expander ();
+  if (opts.expanddual) {
+    if (proof && !dual_expander.universals.empty ())
+      fatal ("Proofs are not available with --expanddual.");
+    swap_expanders ();
+    init_expander ();
+    swap_expanders ();
+  }
+}
+
+void Internal::init_expander () {
   Expander &e = expander;
-  if (!opts.expand || e.universals.empty () || e.output == lit_undef)
+  if (e.universals.empty () || e.output == lit_undef)
     return;
   if (opts.mode != 0 || !prefix.has_cones ())
     return;
@@ -77,7 +117,9 @@ void Internal::init_expand () {
   }
   // An existential input right of a universal variable depends on it.
   for (Var v = e.first_universal; v < vars; v++)
-    if (prefix.vars[v].decision && prefix.quant (v) == Quant::Exists)
+    if (prefix.vars[v].decision &&
+        prefix.quant (v) ==
+            (expanding_dual ? Quant::Forall : Quant::Exists))
       e.var_dependent[v] = 1;
   for (size_t g = 0; g < e.gates.size (); g++)
     e.gate_of[e.gates[g].out] = static_cast<uint32_t> (g + 1);
@@ -125,13 +167,16 @@ void Internal::init_expand () {
   e.original_order = e.order.size ();
   e.equivalence.assign (e.gates.size (), {});
   e.support_mark.assign (e.universals.size (), 0);
-  e.classes = opts.expandmode == 2 || opts.expandmode == 3;
+  e.classes =
+      !expanding_dual && (opts.expandmode == 2 || opts.expandmode == 3);
   e.interval = opts.expandint;
   e.ready = true;
   VERBOSE (1,
-           "expansion of %zu universal variables, %zu of %zu gates "
+           "expansion of %zu %s variables, %zu of %zu gates "
            "depend on them",
-           e.universals.size (), e.order.size (), e.gates.size ());
+           e.universals.size (),
+           expanding_dual ? "existential" : "universal", e.order.size (),
+           e.gates.size ());
 }
 
 // Whether a conflict may ask for an expansion now.
@@ -139,8 +184,7 @@ bool Internal::expansion_wanted () {
   Expander &e = expander;
   if (!e.ready || !e.pending.empty () || !decision_level ())
     return false;
-  if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
-      (int64_t) e.original_vars * opts.expandmax)
+  if (e.made * 100 >= (int64_t) e.original_vars * opts.expandmax)
     return false;
   return e.considered++ % e.interval == 0;
 }
@@ -148,9 +192,20 @@ bool Internal::expansion_wanted () {
 // 'expandmode' 0, for every conflict before its analysis: all universal
 // variables, with the saved phase for those that are not assigned.
 void Internal::note_counterexample (Ref conflict) {
+  if (deref (arena, conflict).kind () == Kind::Cube) {
+    // The cube side: all existential variables.
+    if (!dual_expander.ready)
+      return;
+    swap_expanders ();
+    note_assignment ();
+    swap_expanders ();
+  } else if (!opts.expandmode)
+    note_assignment ();
+}
+
+void Internal::note_assignment () {
   Expander &e = expander;
-  if (!e.ready || deref (arena, conflict).kind () != Kind::Clause ||
-      !expansion_wanted ())
+  if (!e.ready || !expansion_wanted ())
     return;
   std::string assignment (e.universals.size (), 0);
   bool any = false;
@@ -179,8 +234,7 @@ void Internal::note_blocked_clause (int pivot_level) {
   Expander &e = expander;
   if (!e.ready || !decision_level ())
     return;
-  if ((int64_t) (prefix.size () - e.original_vars) * 100 >=
-      (int64_t) e.original_vars * opts.expandmax)
+  if (e.made * 100 >= (int64_t) e.original_vars * opts.expandmax)
     return;
   std::vector<Lit> &blocked = e.blocked;
   blocked.clear ();
@@ -277,6 +331,8 @@ void Internal::note_blocked_clause (int pivot_level) {
 // With 'expandmode' 1 the waiting clauses are instantiated when the search
 // is at the root anyway, or when 'expandbatch' of them wait.
 bool Internal::expanding () const {
+  if (!dual_expander.pending.empty ())
+    return true;
   if (opts.expandmode != 1)
     return !expander.pending.empty ();
   const size_t waiting = expander.queue.size ();
@@ -292,11 +348,15 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
   for (const Lit l : lits)
     if (ftab[var (l)].eliminated)
       restore_gate (var (l));
-  order_root_watches (Kind::Clause, lits);
+  const Kind kind = expanding_dual ? Kind::Cube : Kind::Clause;
+  if (expanding_dual)
+    for (Lit &l : lits)
+      l = ~l;
+  order_root_watches (kind, lits);
   const uint64_t id = next_id++;
   if (proof)
     proof->add_derived (id, Kind::Clause, lits, {&premise, 1});
-  const Ref ref = new_constraint (id, Kind::Clause, lits, false, 0);
+  const Ref ref = new_constraint (id, kind, lits, false, 0);
   rewind_root_propagation (ref);
   stats.expandclauses++;
 }
@@ -439,8 +499,10 @@ uint32_t Internal::expansion_gate (bool conjunction,
   e.extra.erase (std::unique (e.extra.begin (), e.extra.end ()),
                  e.extra.end ());
   std::erase_if (e.extra, [bound] (Var u) { return u < bound; });
-  const Var v =
-      add_var (Quant::Exists, false, static_cast<int> (prefix.size ()) + 1);
+  const Var v = add_var (expanding_dual ? Quant::Forall : Quant::Exists,
+                         false, static_cast<int> (prefix.size ()) + 1);
+  pad_other_expander ();
+  e.made++;
   if (inherit)
     prefix.cones.inherit (v, e.base, e.base_exclusion);
   else
@@ -579,8 +641,11 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
     return 2 + mk_lit (it->second, sign (l)).x;
   const Expander::Restriction &r = e.restrictions[id];
   const bool dependent = r.dependent;
-  const Var c = add_var (Quant::Exists, opts.expanddecide,
-                         static_cast<int> (prefix.size ()) + 1);
+  const Var c =
+      add_var (expanding_dual ? Quant::Forall : Quant::Exists,
+               opts.expanddecide, static_cast<int> (prefix.size ()) + 1);
+  pad_other_expander ();
+  e.made++;
   ftab[c].frozen = true;
   if (e.classes)
     prefix.cones.inherit (c, input, r.exclusion);
@@ -615,10 +680,22 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
 // original circuit is copied, never an earlier copy.
 Ref Internal::expand () {
   PROFILE_SCOPE (expand);
+  if (!expanding_dual && !dual_expander.pending.empty ()) {
+    swap_expanders ();
+    const Ref conflict = expand ();
+    swap_expanders ();
+    if (conflict != Ref::none || status != Status::Unknown ||
+        expander.pending.empty ())
+      return conflict;
+    // The units are propagated before the clause side has its turn.
+    if (propagated != trail.size ())
+      return Ref::none;
+  }
   Expander &e = expander;
+  const Kind kind = expanding_dual ? Kind::Cube : Kind::Clause;
   assert (!decision_level () && propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
-  if (opts.expandkeep &&
+  if (opts.expandkeep && !expanding_dual &&
       e.live * 100 > (int64_t) e.original_vars * opts.expandkeep &&
       e.live > e.sweep_at)
     forget_expansions ();
@@ -711,7 +788,7 @@ Ref Internal::expand () {
       const uint64_t id = next_id++;
       if (proof)
         proof->add_derived (id, Kind::Clause, {}, premises);
-      found_empty (Kind::Clause);
+      found_empty (kind);
     };
     if (out == 0) {
       // The formula is false whatever the existential player does.
@@ -725,7 +802,7 @@ Ref Internal::expand () {
     // them: the formula is false then too.
     std::vector<Lit> &clause = e.clause;
     clause = {unit};
-    prefix.qreduce (clause, Kind::Clause);
+    prefix.qreduce (clause, kind);
     if (clause.empty ()) {
       empty ();
       return;
@@ -736,7 +813,7 @@ Ref Internal::expand () {
     const uint64_t id = next_id++;
     if (proof)
       proof->add_derived (id, Kind::Clause, {&unit, 1}, premises);
-    simplifier.units.push_back ({id, Kind::Clause, unit});
+    simplifier.units.push_back ({id, kind, forced (kind, unit)});
   };
   for (const std::string &assignment : e.pending) {
     if (status != Status::Unknown)

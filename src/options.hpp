@@ -137,6 +137,10 @@ namespace miniqu {
   OPTION (expand, 0, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
           "with conedeps; experimental)") \
+  OPTION (expanddual, 0, 0, 1, \
+          "lazy expansion of existential variables on the cube side: " \
+          "at a cube conflict the negated circuit is copied under the " \
+          "values of the existential variables (as expandmode=0)") \
   OPTION (expandmode, 0, 0, 4, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \

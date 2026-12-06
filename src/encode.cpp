@@ -157,13 +157,17 @@ public:
   Encoder (const Circuit &c, Solver &s)
       : circuit (c), solver (s), n (c.variables ()) {}
 
-  // The circuit for lazy expansion.
-  void add_expansion () {
+  // The circuit for lazy expansion: of universal variables in clauses,
+  // or ('dual') of existential variables in cubes, where the circuit is
+  // the negated one.
+  void add_expansion (bool dual) {
+    const Quant quant = dual ? Quant::Exists : Quant::Forall;
+    const Kind kind = dual ? Kind::Cube : Kind::Clause;
     bool any = false;
     for (const Circuit::Block &b : circuit.blocks ())
-      if (b.quant == Quant::Forall)
+      if (b.quant == quant)
         for (int v = b.first; v <= b.last; v++) {
-          solver.expansion_universal (v);
+          solver.expansion_universal (v, dual);
           any = true;
         }
     if (!any)
@@ -174,21 +178,24 @@ public:
         continue;
       inputs.clear ();
       for (int literal : circuit.inputs (p))
-        inputs.push_back (lit_for (literal, Kind::Clause));
-      solver.expansion_gate (gate_var (p, Quant::Exists),
-                             circuit.gate (p).type == GateType::And,
-                             inputs);
+        inputs.push_back (lit_for (literal, kind));
+      solver.expansion_gate (gate_var (p, other_quant (quant)),
+                             circuit.gate (p).type == GateType::And, inputs,
+                             dual);
     }
-    solver.expansion_output (lit_for (circuit.output (), Kind::Clause));
+    const int output = lit_for (circuit.output (), kind);
+    solver.expansion_output (dual ? -output : output, dual);
   }
 
-  void encode (bool early_tseitin, int cone_limit, bool expansion) {
+  void encode (bool early_tseitin, int cone_limit, int expansion) {
     solver.reserve (n + 2 * circuit.gates ());
     add_prefix (early_tseitin);
     if (cone_limit >= 0)
       add_dependencies (cone_limit);
-    if (expansion && cone_limit >= 0)
-      add_expansion ();
+    if ((expansion & 1) && cone_limit >= 0)
+      add_expansion (false);
+    if ((expansion & 2) && cone_limit >= 0)
+      add_expansion (true);
     add_constraints (Kind::Clause);
     add_constraints (Kind::Cube);
   }
@@ -197,7 +204,7 @@ public:
 } // namespace
 
 void encode (const Circuit &circuit, Solver &solver, bool early_tseitin,
-             int cone_limit, bool expansion) {
+             int cone_limit, int expansion) {
   solver.declare_complete_encoding ();
   Encoder (circuit, solver).encode (early_tseitin, cone_limit, expansion);
 }

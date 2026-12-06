@@ -75,6 +75,8 @@ struct Solver::Impl {
     // (expand.cpp); a proof has steps for them.
     if (opts.expand && !internal.expander.universals.empty ())
       return;
+    if (opts.expanddual && !internal.dual_expander.universals.empty ())
+      return;
     if (opts.check || (assertions_enabled && !proof))
       connect (std::make_unique<Checker> (internal));
   }
@@ -96,18 +98,20 @@ bool Solver::set (std::string_view option, int value) {
   return opts.set (option, value);
 }
 
-void Solver::expansion_universal (int var) {
+void Solver::expansion_universal (int var, bool dual) {
   REQUIRE (impl->stage == Stage::Variables && impl->declared (var),
            "expansion_universal of an undeclared variable or too late");
-  impl->internal.expander.universals.push_back (
-      impl->internal_of[(size_t) var]);
+  Expander &e =
+      dual ? impl->internal.dual_expander : impl->internal.expander;
+  e.universals.push_back (impl->internal_of[(size_t) var]);
 }
 
 void Solver::expansion_gate (int var, bool conjunction,
-                             std::span<const int> inputs) {
+                             std::span<const int> inputs, bool dual) {
   REQUIRE (impl->stage == Stage::Variables && impl->declared (var),
            "expansion_gate of an undeclared variable or too late");
-  Expander &e = impl->internal.expander;
+  Expander &e =
+      dual ? impl->internal.dual_expander : impl->internal.expander;
   e.gates.push_back (ExpandGate{impl->internal_of[(size_t) var],
                                 conjunction,
                                 static_cast<uint32_t> (e.inputs.size ()),
@@ -116,9 +120,11 @@ void Solver::expansion_gate (int var, bool conjunction,
     e.inputs.push_back (impl->translate (lit));
 }
 
-void Solver::expansion_output (int lit) {
+void Solver::expansion_output (int lit, bool dual) {
   REQUIRE (impl->stage == Stage::Variables, "expansion_output too late");
-  impl->internal.expander.output = impl->translate (lit);
+  Expander &e =
+      dual ? impl->internal.dual_expander : impl->internal.expander;
+  e.output = impl->translate (lit);
 }
 
 void Solver::reserve (int vars) {

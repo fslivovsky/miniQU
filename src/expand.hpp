@@ -124,6 +124,7 @@ struct Expander {
   std::vector<uint8_t> dropped;
   std::vector<uint8_t> forgotten;
   int64_t live = 0;     // variables added and not forgotten
+  int64_t made = 0;     // variables added
   uint32_t swept = 0;   // expansions that existed at the last sweep
   int64_t interval = 1; // every so many requests are considered
   int64_t sweep_at = 0; // live variables at which the next sweep is due
