@@ -101,6 +101,7 @@ class App {
   bool qcir_input () const;
   void parse_arguments (int argc, char **argv);
   bool cones () const;
+  int expansion () const;
   void connect_tracers (Solver &) const;
   void read_input (Solver &);
   void print_certificate (const Solver &) const;
@@ -161,6 +162,25 @@ bool App::cones () const {
   return false;
 }
 
+// Which sides are expanded ('--expand': 1, '--expanddual': 2).  Both are
+// on by default.  A proof with expansion has extension steps that only
+// tests/qlrup_check.py reads, the cube side has no proof at all, and the
+// internal checker cannot follow either: with '--proof' or '--check' a
+// side is expanded only if its option is given.
+int App::expansion () const {
+  int sides = opts.expand | (opts.expanddual << 1);
+  if (!proof_path && !opts.check)
+    return sides;
+  for (const int side : {1, 2}) {
+    bool asked = false;
+    for (const auto &[name, value] : given)
+      asked |= name == (side == 1 ? "expand" : "expanddual") && value;
+    if (!asked)
+      sides &= ~side;
+  }
+  return sides;
+}
+
 void App::connect_tracers (Solver &solver) const {
   if (proof_path) {
     if (!qcir_input () || opts.mode == 2)
@@ -183,8 +203,7 @@ void App::read_input (Solver &solver) {
   if (qcir_input ()) {
     circuit = parse_qcir (path);
     encode (*circuit, solver, opts.earlytseitin,
-            cones () ? opts.conelimit : -1,
-            opts.expand | (opts.expanddual << 1));
+            cones () ? opts.conelimit : -1, expansion ());
     // Only the 'V' line needs the circuit (the names) after this; it is as
     // large as the input.
     if (!opts.cert)

@@ -134,14 +134,14 @@ namespace miniqu {
           "do not retry constraints that vivification left unchanged") \
   OPTION (vivifytier, 2, 1, 3, \
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
-  OPTION (expand, 0, 0, 1, \
+  OPTION (expand, 1, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
-          "with conedeps; experimental)") \
-  OPTION (expanddual, 0, 0, 1, \
+          "with conedeps; off with a proof or check unless given)") \
+  OPTION (expanddual, 1, 0, 1, \
           "lazy expansion of existential variables on the cube side: " \
           "at a cube conflict the negated circuit is copied under the " \
           "values of the existential variables (as expandmode=0)") \
-  OPTION (expandmode, 0, 0, 4, \
+  OPTION (expandmode, 0, 0, 5, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \
           "are computed from and assert the instantiated clause, 2=copy " \
@@ -150,7 +150,8 @@ namespace miniqu {
           "and under them together with the assignments of the copies " \
           "in the blocked clause, every expandfreq-th time, 4=copy the " \
           "circuit under the universal blocks from the outermost one " \
-          "that blocks a learnt clause inwards") \
+          "that blocks a learnt clause inwards, 5=under the universal " \
+          "blocks that have a blocking literal only") \
   OPTION (expandfreq, 10, 1, 1000000000, \
           "clauses the same universal literals must block before the " \
           "circuit is copied under them, with expandmode=2") \

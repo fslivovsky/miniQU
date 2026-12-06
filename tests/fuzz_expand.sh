@@ -14,7 +14,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 ok=0; bad=0; expanded=0
 for seed in $(seq "$A" "$B"); do
     python3 "$DIR/qcir_synth.py" "$seed" > "$T/f.qcir"
-    timeout 60 "$SOLVER" -verb=0 --no-expand "$T/f.qcir" > /dev/null 2>&1; want=$?
+    timeout 60 "$SOLVER" -verb=0 --no-expand --no-expanddual "$T/f.qcir" > /dev/null 2>&1; want=$?
     out=$(timeout 60 "$SOLVER" -verb=1 "$@" "$T/f.qcir" 2>&1); got=$?
     [ "$(echo "$out" | awk '/^c stat expansions /{print $4}')" != 0 ] && expanded=$((expanded + 1))
     if [ $want = $got ] && { [ $want = 10 ] || [ $want = 20 ]; }; then

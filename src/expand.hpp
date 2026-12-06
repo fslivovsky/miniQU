@@ -115,6 +115,7 @@ struct Expander {
   std::unordered_map<uint64_t, uint32_t> class_exclusion;
   Var base = no_var;
   uint32_t base_exclusion = 0;
+  uint32_t block_exclusion = 0; // 'expandmode' 5: the assigned blocks
 
   // Forgetting ('forget_expansions', '--expandkeep').  Per expansion (the
   // index in 'assignments'): how often conflict analysis met one of its

@@ -168,7 +168,8 @@ void Internal::init_expander () {
   e.equivalence.assign (e.gates.size (), {});
   e.support_mark.assign (e.universals.size (), 0);
   e.classes =
-      !expanding_dual && (opts.expandmode == 2 || opts.expandmode == 3);
+      !expanding_dual && (opts.expandmode == 2 || opts.expandmode == 3 ||
+                          opts.expandmode == 5);
   e.interval = opts.expandint;
   e.ready = true;
   VERBOSE (1,
@@ -247,6 +248,33 @@ void Internal::note_blocked_clause (int pivot_level) {
   });
   if (blocked.empty ())
     return;
+  if (opts.expandmode == 5) {
+    // The blocks with a blocked literal, whole, with the current values
+    // (the saved phase where there is none); the other blocks stay open.
+    // A copy depends on what its gate depends on outside those blocks:
+    // one set of excepted variables per expansion ('expand').
+    if (!e.pending.empty () || e.considered++ % e.interval)
+      return;
+    std::string assignment (e.universals.size (), 2);
+    for (const Lit l : blocked) {
+      size_t i = (size_t) e.universal_of[var (l)];
+      if (assignment[i] != 2)
+        continue;
+      const uint32_t depth = prefix.depth (var (l));
+      while (i && prefix.depth (e.universals[i - 1]) == depth)
+        i--;
+      for (; i < e.universals.size () &&
+             prefix.depth (e.universals[i]) == depth;
+           i++) {
+        const Var u = e.universals[i];
+        const int value = val (mk_lit (u));
+        assignment[i] = value ? value > 0 : phases[u] > 0;
+      }
+    }
+    if (!e.expanded.count (assignment))
+      e.pending.push_back (std::move (assignment));
+    return;
+  }
   if (opts.expandmode == 4) {
     // The blocks from the outermost one with a blocked literal inwards,
     // with the current values (the saved phase where there is none): the
@@ -712,6 +740,10 @@ Ref Internal::expand () {
         if (assignment[i] != 2)
           e.assigned_vars.push_back (e.universals[i]);
       e.class_exclusion.clear ();
+      // Whole blocks: the same set for every gate (a variable the gate
+      // does not depend on is excepted without effect).
+      if (opts.expandmode == 5)
+        e.block_exclusion = expansion_exclusion (e.assigned_vars);
     }
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
@@ -755,7 +787,9 @@ Ref Internal::expand () {
         e.codes = e.scratch;
       e.fresh = false;
       e.base = gate.out;
-      if (e.classes) {
+      if (e.classes && opts.expandmode == 5)
+        e.base_exclusion = e.block_exclusion;
+      else if (e.classes) {
         // The assigned variables the gate depends on: the same set for
         // all gates with these dependencies.
         const auto [it, first] = e.class_exclusion.try_emplace (
