@@ -162,6 +162,9 @@ namespace miniqu {
   OPTION (expanddecide, 1, 0, 1, \
           "copies of existential input variables are decision " \
           "variables (0: they are only assigned by propagation)") \
+  OPTION (expandphase, 1, 0, 1, \
+          "a copy of an input variable starts with the saved phase of " \
+          "the input (0: false, as every new variable)") \
   OPTION (expandkeep, 0, 0, 1000000000, \
           "forget the expansions used least when the live variables " \
           "added by expansion exceed this percentage of the original " \

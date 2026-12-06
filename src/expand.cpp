@@ -646,6 +646,9 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
                opts.expanddecide, static_cast<int> (prefix.size ()) + 1);
   pad_other_expander ();
   e.made++;
+  // The copy starts with the saved phase of its input.
+  if (opts.expandphase)
+    phases[c] = phases[input];
   ftab[c].frozen = true;
   if (e.classes)
     prefix.cones.inherit (c, input, r.exclusion);
