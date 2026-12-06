@@ -819,7 +819,7 @@ Ref Internal::expand () {
     simplifier.units.push_back ({id, kind, forced (kind, unit)});
   };
   for (const std::string &assignment : e.pending) {
-    if (status != Status::Unknown)
+    if (status != Status::Unknown || terminated)
       break;
     if (!e.expanded.insert (assignment).second)
       continue;
@@ -924,7 +924,8 @@ Ref Internal::expand_clauses () {
   for (size_t q = 0; q < e.queue.size (); q++) {
     const std::vector<Lit> &lits = e.queue[q];
     const std::vector<Lit> &blocked = e.queue_blocked[q];
-    if (status != Status::Unknown)
+    // The clauses that still wait are dropped at a time limit.
+    if (status != Status::Unknown || terminated)
       break;
     if (++e.pass == 0) { // wrapped around
       std::fill (e.stamp.begin (), e.stamp.end (), 0);
