@@ -11,9 +11,13 @@ struct Flags {
   // the variable, and it is not assigned until expansion gives a gate
   // variable its definition back ('restore_gate').
   bool eliminated = false;
-  // Never eliminated: a copy of an input variable that is no decision
-  // variable (expand.cpp), which has no definition to restore it from.
+  // A copy of an input variable (expand.cpp).  One that is no decision
+  // variable is never eliminated or replaced: it has no definition to
+  // restore it from.
   bool frozen = false;
+  // A decision variable replaced by an equivalent literal: 'eliminated'
+  // too, and it has a live entry on the extension stack ('extend.cpp').
+  bool replaced = false;
 };
 
 } // namespace miniqu

@@ -146,12 +146,14 @@ namespace miniqu {
   OPTION (probehbr, 1, 0, 1, \
           "learn hyper binary resolvents while probing, with probe") \
   OPTION (decompose, 0, 0, 1, \
-          "replace gate variables by equivalent literals (QCIR input, " \
-          "modes 0 and 1)") \
+          "replace variables by equivalent literals (modes 0 and 1)") \
   OPTION (decomposeclause, 1, 0, 1, \
           "replace existential variables in the clauses, with decompose") \
   OPTION (decomposecube, 1, 0, 1, \
           "replace universal variables in the cubes, with decompose") \
+  OPTION (decomposedecision, 1, 0, 1, \
+          "also replace decision variables (extension stack; this is " \
+          "what makes decompose apply to QDIMACS input)") \
   OPTION (decomposepre, 1, 0, 1, \
           "a round before the search, with decompose") \
   OPTION (decomposeint, 2000, 1, 1000000000, \

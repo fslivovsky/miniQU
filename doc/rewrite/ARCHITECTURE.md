@@ -1422,10 +1422,23 @@ by default:
 - Proofs: derived steps and deletions only; `tests/qlrup_check.py` verifies
   them (`tests/fuzz_probe_proof.sh`). Verdicts are fuzzed against the same
   binary with both off (`tests/fuzz_probe.sh`).
-- Not built: decision variables as replaced variables (needs an extension
-  stack, 10.4), decompose on QDIMACS input, mode 2, binary-first
-  propagation, effort relative to search ticks, equivalences across kinds,
-  any tuning on the benchmark set.
+- Decision variables (`--decomposedecision`, on with `--decompose`) are
+  replaced too, by a literal of a decision variable, under the same side
+  conditions; this is what makes decompose apply to QDIMACS input. They
+  go on the extension stack (`extend.cpp`, 10.4): the variable leaves its
+  heap and `Block::unassigned` and stops being a decision variable; the
+  certificate gives it the value of its representative
+  (`extend_certificate`, a backward walk); and when expansion writes a
+  clause over it again, `restore_replaced` makes it a decision variable
+  again and stores the two binary constraints of the equivalence, whose
+  proof ids were kept for that. Copies of inputs are not replaced with
+  `--expandkeep`. Counters `extensions`, `extendrestored`. Fuzzed on
+  QDIMACS with added equivalences, verdicts and certificates
+  (`tests/fuzz_extend.sh`).
+- Not built: decision variables that occur in the other kind (inputs of a
+  circuit: replacing one in the cubes as well keeps the truth value but is
+  no QLRUP derivation), mode 2, binary-first propagation, effort relative
+  to search ticks, any tuning on the benchmark set.
 
 ### 10.1 Scheduling
 
@@ -1562,8 +1575,15 @@ lets it go. `mark_eliminated` asserts this. Eliminated variables outside the
 certificate block push nothing. Variables fixed at root keep their value on
 the trail and need no entry.
 
-Later techniques that remove certificate-block variables (equivalent-literal
-substitution, blocked clauses) add their entry kinds when they are built.
+Later techniques that remove certificate-block variables (blocked clauses)
+add their entry kinds when they are built.
+
+As built, the stack has one kind of entry, written by equivalent literal
+substitution (10.0, `extend.cpp`): "variable `x` was replaced by the
+literal `r`", with the proof ids of the two binary constraints. The clause
+entries above belong to QDIMACS elimination, which is not built. Unlike
+CaDiCaL's stack it is also read during the search: expansion restores a
+replaced variable from its entry.
 
 ### 10.5 Interaction with the rest of the solver
 

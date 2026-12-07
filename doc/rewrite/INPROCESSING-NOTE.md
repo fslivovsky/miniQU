@@ -134,6 +134,24 @@ the head comments of the two files the arguments.
 - To ask of the cluster session: default against `--probe --probepre`,
   `--decompose`, and both, each with and without `--no-expand
   --no-expanddual`.
-- Left out: decision variables as replaced variables (extension stack),
-  decompose on QDIMACS, mode 2, effort relative to search ticks,
-  binary-first propagation.
+- Left out: mode 2, effort relative to search ticks, binary-first
+  propagation.
+
+## Status (extension stack)
+
+`src/extend.cpp`: decision variables are replaced too
+(`--decomposedecision`, on with `--decompose`), which makes decompose apply
+to QDIMACS input. A replaced decision variable must occur in no constraint
+of the other kind, so in QCIR input these are copies of inputs made by
+expansion and the rare input that one encoding has lost; inputs that are
+in both encodings stay (replacing one in the cubes too is no derivation).
+
+- Tested: unit tests; `tests/fuzz_extend.sh` on QDIMACS with added
+  equivalences (`tests/qdimacs_equiv.py`), verdicts against
+  `--no-decompose` and certificates with `tests/check_cert.py`: 400
+  formulas on the release build, 120 under each of seven option sets on
+  the sanitizer build, no difference, no invalid certificate (a wrong sign
+  in `extend_certificate` gives 5 invalid ones in 80). QCIR: 2040 verdict
+  runs and 240 proofs, none wrong. On the generated QCIR families few
+  decision variables are replaced (17 in 150 runs) and 2 were restored, so
+  the restore path has little coverage beyond the unit tests.

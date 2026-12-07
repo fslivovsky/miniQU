@@ -375,7 +375,7 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
   assert (!proof || premise);
   for (const Lit l : lits)
     if (ftab[var (l)].eliminated)
-      restore_gate (var (l));
+      restore_variable (var (l));
   const Kind kind = expanding_dual ? Kind::Cube : Kind::Clause;
   if (expanding_dual)
     for (Lit &l : lits)
@@ -389,11 +389,21 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
   stats.expandclauses++;
 }
 
+// A new constraint is about to mention the variable 'v', which is in no
+// constraint: eliminated, or replaced by an equivalent literal.
+void Internal::restore_variable (Var v) {
+  if (ftab[v].replaced)
+    restore_replaced (v);
+  else
+    restore_gate (v);
+}
+
 // A clause of a copy is about to mention the eliminated gate variable 'v'
 // ('elim.cpp'): no constraint contains it any more, so the clauses of its
 // definition are added again, both directions, and it is an ordinary
 // variable from here on.  Its inputs are restored with it.  Only gate
 // variables are ever eliminated; the expander knows the gate of each.
+// (A replaced decision variable comes back by 'restore_replaced'.)
 void Internal::restore_gate (Var v) {
   Expander &e = expander;
   std::vector<Var> work = {v};
@@ -409,6 +419,10 @@ void Internal::restore_gate (Var v) {
       const Var u = var (e.inputs[gate.offset + i]);
       if (!ftab[u].eliminated)
         continue;
+      if (ftab[u].replaced) {
+        restore_replaced (u);
+        continue;
+      }
       ftab[u].eliminated = false;
       work.push_back (u);
     }
@@ -846,7 +860,7 @@ Ref Internal::expand () {
     }
     stats.expandunits++;
     if (ftab[var (unit)].eliminated)
-      restore_gate (var (unit));
+      restore_variable (var (unit));
     const uint64_t id = next_id++;
     if (proof)
       proof->add_derived (id, Kind::Clause, {&unit, 1}, premises);
@@ -1004,7 +1018,7 @@ Ref Internal::expand_clauses () {
         continue;
       stats.expandunits++;
       if (ftab[var (instance[0])].eliminated)
-        restore_gate (var (instance[0]));
+        restore_variable (var (instance[0]));
       simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
     } else {
       clause = instance;

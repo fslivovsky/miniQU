@@ -157,9 +157,9 @@ static void test_chain () {
   CHECK_EQ (f.internal.stats.decomposedeleted[0], 6);
 }
 
-// (4) D1.  A decision variable is never replaced but can be the
-// representative, whatever the order; two decision variables stay as they
-// are.
+// (4) D1.  A gate variable is replaced by a decision variable and never
+// the other way round, whatever the order; two decision variables stay as
+// they are without '--decomposedecision'.
 static void test_decision () {
   for (const char *prefix : {"eEe", "Eee"}) {
     Fixture f (prefix, true);
@@ -172,11 +172,92 @@ static void test_decision () {
     CHECK (f.has (Clause, {3 - gate, 3}));
   }
   Fixture f ("eee");
+  f.internal.opts.decomposedecision = 0;
   f.add (Clause, {-1, 2});
   f.add (Clause, {1, -2});
   CHECK (f.decompose () == Ref::none);
   CHECK_EQ (f.internal.stats.substituted[0], 0);
   CHECK_EQ (f.live (Clause), 2u);
+}
+
+// (4a) The extension stack.  The decision variables 2 and 3 are replaced
+// by 1 (2 is its negation): they leave the decisions, the certificate
+// gives them the value of 1, and restoring 2 brings back its two binary
+// clauses under the ids of the steps that derived them (the checker has
+// them still).
+static void test_extension (bool traced) {
+  Fixture f ("eeee", traced);
+  Internal &in = f.internal;
+  f.add (Clause, {1, 2});
+  f.add (Clause, {-1, -2});
+  f.add (Clause, {-1, 3});
+  f.add (Clause, {1, -3});
+  f.add (Clause, {2, 3, 4});
+  f.add (Clause, {-2, -3, 4, 1});
+  CHECK (f.decompose () == Ref::none);
+  CHECK (f.replaced (2) && f.replaced (3) && !f.replaced (1));
+  CHECK_EQ (in.stats.substituted[0], 2);
+  CHECK_EQ (in.stats.extensions, 2);
+  CHECK (!in.prefix.vars[1].decision && !in.prefix.vars[2].decision);
+  CHECK_EQ (in.prefix.blocks[0].unassigned, 2);
+  // (2 3 4) became the tautology (-1 1 4), (-2 -3 4 1) became (1 -1 4).
+  CHECK_EQ (f.live (Clause), 0u);
+  in.record_certificate ();
+  CHECK_EQ (in.certificate.size (), 4u);
+  CHECK_EQ (in.certificate_value (0), 1);
+  CHECK_EQ (in.certificate_value (1), -1);
+  CHECK_EQ (in.certificate_value (2), 1);
+  in.restore_replaced (1);
+  CHECK (!f.replaced (2) && f.replaced (3));
+  CHECK (in.prefix.vars[1].decision);
+  CHECK_EQ (in.prefix.blocks[0].unassigned, 3);
+  CHECK (f.has (Clause, {1, 2}) && f.has (Clause, {-1, -2}));
+  CHECK_EQ (in.stats.extendrestored, 1);
+  CHECK (in.propagate () == Ref::none);
+  in.check_invariants ();
+  // The values follow an assigned representative.
+  in.new_level ();
+  in.assign (lits ({-1})[0], Ref::none);
+  CHECK (in.propagate () == Ref::none);
+  in.record_certificate ();
+  CHECK_EQ (in.certificate_value (0), -1);
+  CHECK_EQ (in.certificate_value (1), 1);
+  CHECK_EQ (in.certificate_value (2), -1);
+  in.backtrack (0);
+  // A second round replaces 2 again.
+  CHECK (in.decompose () == Ref::none);
+  CHECK (f.replaced (2));
+  CHECK_EQ (in.stats.extensions, 3);
+}
+
+// (4b) Chains of entries, and a decision variable that occurs in the
+// other kind stays (D2).
+static void test_extension_chain () {
+  Fixture f ("eeea");
+  Internal &in = f.internal;
+  f.add (Clause, {-2, 3});
+  f.add (Clause, {2, -3});
+  f.add (Cube, {1, 4});
+  CHECK (f.decompose () == Ref::none);
+  CHECK (f.replaced (3) && !f.replaced (2));
+  f.add (Clause, {-1, 2});
+  f.add (Clause, {1, -2});
+  in.stats.conflicts = in.lim.decompose;
+  CHECK (in.decompose () == Ref::none);
+  // 1 is in a cube, so it is the representative although 2 could be.
+  CHECK (f.replaced (2) && !f.replaced (1));
+  in.new_level ();
+  in.assign (lits ({-1})[0], Ref::none);
+  in.record_certificate ();
+  CHECK_EQ (in.certificate_value (1), -1);
+  CHECK_EQ (in.certificate_value (2), -1);
+  in.backtrack (0);
+  // Restoring 3 restores its representative 2 first.
+  in.restore_replaced (2);
+  CHECK (!f.replaced (2) && !f.replaced (3));
+  CHECK_EQ (f.live (Clause), 4u);
+  CHECK (in.propagate () == Ref::none);
+  in.check_invariants ();
 }
 
 // (5) D2.  'exists 1 2 forall 3': the variable 2 occurs in a cube, so only
@@ -267,8 +348,12 @@ static void test_schedule () {
   CHECK (!f.internal.decomposing ());
   f.internal.stats.conflicts = 15;
   CHECK (f.internal.decomposing ());
+  // QDIMACS input has decision variables only.
   f.internal.complete = false;
+  CHECK (f.internal.decomposing ());
+  f.internal.opts.decomposedecision = 0;
   CHECK (!f.internal.decomposing ());
+  f.internal.opts.decomposedecision = 1;
   f.internal.complete = true;
   f.internal.opts.mode = 2;
   CHECK (!f.internal.decomposing ());
@@ -285,6 +370,9 @@ int main () {
   test_cube ();
   test_chain ();
   test_decision ();
+  test_extension (false);
+  test_extension (true);
+  test_extension_chain ();
   test_other_kind ();
   test_dependencies ();
   test_conflict ();

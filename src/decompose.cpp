@@ -4,7 +4,8 @@
 // in one kind says nothing about the other.
 //
 // A round runs at decision level 0 after a complete conflict-free
-// propagation, for QCIR input ('complete') in modes 0 and 1: before the
+// propagation, in modes 0 and 1 (QDIMACS input, where every variable is a
+// decision variable, only with '--decomposedecision'): before the
 // search ('--decomposepre'), on a conflict schedule ('--decomposeint',
 // growing arithmetically), and after every probing round that learnt a
 // hyper binary resolvent ('probe.cpp'), before the rounds of 'elim.cpp' and
@@ -35,13 +36,19 @@
 //
 // Side conditions.
 //
-//  D1 (candidate).  A replaced variable is no decision variable (in QCIR
-//     input: a gate variable or its copy), not frozen, not eliminated and
-//     unassigned.  So no heap, block counter or certificate changes, and
-//     the value of a replaced variable is never asked for.  Decision
-//     variables can be representatives.
+//  D1 (candidate).  A replaced variable is not eliminated and unassigned.
+//     A variable that is no decision variable (in QCIR input: a gate
+//     variable or its copy) must not be frozen; nothing ever asks for its
+//     value.  A decision variable ('--decomposedecision') is replaced by a
+//     literal of a decision variable only and goes on the extension stack
+//     ('extend.cpp'), which takes it out of the decisions, gives it a
+//     value in the certificate and brings it back if expansion writes a
+//     clause over it.
 //  D2 (other kind).  No live constraint of the other kind contains a
 //     replaced variable (as E2 of 'elim.cpp'; true of every gate variable).
+//     An input of a circuit is in both encodings and stays, as a rule;
+//     the replaced decision variables are copies of inputs made by
+//     expansion and the variables of QDIMACS input that are in no cube.
 //  D3 (dependencies).  The representative depends on no more secondary
 //     variables than the replaced variable ('depends_on_no_more': by block
 //     depth, or with cones by bound, list and exclusion set), so that it
@@ -61,6 +68,15 @@
 // that the replacement is applied to every K-constraint, so learnt binary
 // constraints may contribute edges although 'reduce' could delete them
 // later.
+//
+// QDIMACS input (INV-SANDWICH, ARCHITECTURE 11.1), K the clauses: G and L
+// with the equivalence are, as a formula, G' and L' and the equivalence,
+// and the existential player makes the two literals equal (D3: the
+// representative is played first), so 'lo' keeps its value; given a
+// winning strategy for G' or T it wins G or T by playing the replaced
+// variable as its representative, whichever constraints the equivalence
+// came from, so 'hi' does not go up.  No cube changes (D2).  Dually for a
+// universal variable that is in no clause.
 //
 // Learnt constraints are rewritten like irredundant ones.  None of the
 // rewritten constraints is a reason: each contains an unassigned variable.
@@ -83,12 +99,15 @@
 // are derived before any old constraint is deleted.  The units of a
 // conflicting component are derived along the same trees from x and from
 // ~x, then the empty constraint from the two.  Ids are consumed alike with
-// and without a proof.
+// and without a proof.  For a replaced decision variable x the constraints
+// (r, ~x) and (~r, x) are derived once more, each from the one above
+// alone, under ids that are not deleted: 'restore_replaced' stores them
+// again without a step.
 //
-// Left out: decision variables as replaced variables (inputs occur in both
-// kinds, so their binary constraints would have to stay, and heaps and the
-// certificate would have to follow), QDIMACS input (every variable is a
-// decision variable), mode 2, removal of duplicated results.
+// Left out: a decision variable that occurs in the other kind (replacing
+// an existential input in the cubes too keeps the truth value but is no
+// derivation from the cubes, so it would need a proof step of its own and
+// an expander that maps inputs), mode 2, removal of duplicated results.
 
 #include "contract.hpp"
 #include "internal.hpp"
@@ -107,7 +126,7 @@ void Internal::init_decompose () {
 bool Internal::decomposing () const {
   if (!opts.decompose || (!opts.decomposeclause && !opts.decomposecube))
     return false;
-  if (opts.mode == 2 || !complete)
+  if (opts.mode == 2 || (!complete && !opts.decomposedecision))
     return false;
   return stats.conflicts >= lim.decompose ||
          stats.probehbr[0] + stats.probehbr[1] > decomposer.hyper;
@@ -115,9 +134,25 @@ bool Internal::decomposing () const {
 
 // D1 and D2.  Only valid once 'other' was filled.
 bool Internal::decompose_candidate (Var v) const {
-  if (prefix.vars[v].decision || ftab[v].eliminated || ftab[v].frozen)
+  if (ftab[v].eliminated || val (mk_lit (v)) || decomposer.other[v])
     return false;
-  return !val (mk_lit (v)) && !decomposer.other[v];
+  if (!prefix.vars[v].decision)
+    return !ftab[v].frozen;
+  // A copy of an input is not replaced while expansions can be forgotten:
+  // what stands for it could go, with the constraints it was put in.
+  return opts.decomposedecision && (!ftab[v].frozen || !opts.expandkeep);
+}
+
+// D1-D3 for replacing 'b' by a literal of 'r'.  A decision variable is
+// replaced by a decision variable only: its value is asked for
+// ('extend.cpp'), and a total assignment of the decision variables must
+// still decide every constraint.
+bool Internal::decompose_replaceable (Var r, Var b) {
+  if (b == r || !decompose_candidate (b))
+    return false;
+  if (prefix.vars[b].decision && !prefix.vars[r].decision)
+    return false;
+  return depends_on_no_more (r, b);
 }
 
 // D3 for two variables of the same quantifier: whether every secondary
@@ -365,8 +400,7 @@ void Internal::decompose_classes (Kind kind) {
         break;
       size_t passing = 0;
       for (const Var b : vars)
-        passing +=
-            b != r && decompose_candidate (b) && depends_on_no_more (r, b);
+        passing += decompose_replaceable (r, b);
       if (passing > most) {
         most = passing;
         best = r;
@@ -384,8 +418,7 @@ void Internal::decompose_classes (Kind kind) {
     decompose_tree (kind, c, root);
     for (const Lit x : members) {
       const Var b = var (x);
-      if (b == best || !decompose_candidate (b) ||
-          !depends_on_no_more (best, b))
+      if (!decompose_replaceable (best, b))
         continue;
       assert (d.reached[index (x)] == d.trees);
       d.repr[index (x)] = root;
@@ -468,6 +501,24 @@ void Internal::decompose_substitute (Kind kind) {
   }
   if (status != Status::Unknown)
     return;
+  // Replaced decision variables go on the extension stack, with copies of
+  // the two constraints of the equivalence that outlive the round.
+  for (const Var b : d.replaced) {
+    if (!prefix.vars[b].decision)
+      continue;
+    const Lit x = mk_lit (b), root = d.repr[index (x)];
+    assert (d.repr[index (~x)] == ~root);
+    uint64_t kept[2];
+    for (const int i : {0, 1}) {
+      const Lit pair[2] = {i ? ~root : root, i ? x : ~x};
+      kept[i] = next_id++;
+      if (proof) {
+        const uint64_t from = d.premise[index (i ? ~x : x)];
+        proof->add_derived (kept[i], kind, pair, {&from, 1});
+      }
+    }
+    push_extension (kind, b, root, kept[0], kept[1]);
+  }
   for (const Ref ref : d.garbage)
     mark_garbage (ref);
   for (auto *lists : {&irredundant, &redundant})
@@ -506,7 +557,7 @@ void Internal::decompose_kind (Kind kind) {
 Ref Internal::decompose () {
   PROFILE_SCOPE (decompose);
   assert (!decision_level () && propagated == trail.size ());
-  assert (opts.mode != 2 && complete && simplifier.units.empty ());
+  assert (opts.mode != 2 && simplifier.units.empty ());
   stats.decomposerounds++;
   Decomposer &d = decomposer;
   for (const Kind kind : {Kind::Clause, Kind::Cube}) {

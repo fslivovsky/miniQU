@@ -7,6 +7,7 @@
 #include "elim.hpp"
 #include "ema.hpp"
 #include "expand.hpp"
+#include "extend.hpp"
 #include "flags.hpp"
 #include "heap.hpp"
 #include "limit.hpp"
@@ -239,6 +240,7 @@ struct Internal {
   Vivifier vivifier;
   Prober prober;
   Decomposer decomposer;
+  Extender extender;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
   std::vector<Lit> model;     // literals of the next initial cube
@@ -305,6 +307,7 @@ struct Internal {
   [[nodiscard]] Ref expand ();
   void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0);
   void add_copy_clauses (Var copy, uint64_t definition);
+  void restore_variable (Var);
   void restore_gate (Var);
   uint32_t expansion_exclusion (std::span<const Var> vars);
   void forget_expansions ();
@@ -460,10 +463,17 @@ struct Internal {
   void probe_kind (Kind, int64_t budget);
   [[nodiscard]] Ref probe ();
 
+  // extend.cpp
+  void push_extension (Kind, Var, Lit repr, uint64_t first,
+                       uint64_t second);
+  void restore_replaced (Var);
+  void extend_certificate ();
+
   // decompose.cpp
   void init_decompose ();
   bool decomposing () const;
   bool decompose_candidate (Var) const;
+  bool decompose_replaceable (Var r, Var b);
   bool depends_on_no_more (Var a, Var b);
   void decompose_graph (Kind);
   void decompose_components ();
@@ -497,6 +507,7 @@ struct Internal {
 
   // certificate.cpp
   void record_certificate ();
+  void override_certificate (const Block &);
   int certificate_value (Var) const;
 
   // report.cpp

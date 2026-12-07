@@ -83,6 +83,8 @@ namespace miniqu {
   KIND_COUNTER (substituted) \
   KIND_COUNTER (decomposed) \
   KIND_COUNTER (decomposedeleted) \
+  COUNTER (extensions) \
+  COUNTER (extendrestored) \
   COUNTER (collections) \
   COUNTER (relocated) \
   COUNTER (modelcubes) \

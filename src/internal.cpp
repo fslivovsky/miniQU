@@ -106,9 +106,10 @@ void Internal::search () {
     VERBOSE (1, "vivification is not applied in mode 2");
   if (opts.probe && opts.mode == 2)
     VERBOSE (1, "probing is not applied in mode 2");
-  if (opts.decompose && (opts.mode == 2 || !complete))
+  if (opts.decompose &&
+      (opts.mode == 2 || (!complete && !opts.decomposedecision)))
     VERBOSE (1, "equivalent literals are not replaced %s",
-             complete ? "in mode 2" : "in QDIMACS input");
+             opts.mode == 2 ? "in mode 2" : "in QDIMACS input");
   // 'terminated' is checked in every iteration, not only after a
   // propagation without conflict: conflicts can follow each other for
   // minutes (each learnt constraint or dependency leading to the next
