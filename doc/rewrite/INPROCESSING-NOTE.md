@@ -1,0 +1,113 @@
+# Note for a new session: probing and equivalent literals
+
+Task: add failed-literal probing and equivalent-literal detection (with
+substitution) to the rewrite, as root-level rounds next to elimination and
+vivification. Branch `rewrite/cadical-style`; start from its head.
+
+## Why
+
+On the SAT formula that refutes `JP-unsat-03-08-3` by expansion (6,580
+circuit copies, 90 MB CNF) miniQU needs 762 s, 54,590 conflicts and 5.8e9
+propagations; CaDiCaL 1.5.3 needs 180 s, 18,388 conflicts and 1.2e9.
+Propagation speed is equal (about 7e6/s), and on random 3-SAT the two are
+level. The gap is search effort on structured formulas. Expansion
+(`src/expand.cpp`, on by default) produces exactly such formulas: copies of
+the same circuit under different assignments, shared only when
+syntactically equal.
+
+How to rebuild that test formula: run a CEGAR loop over the QCIR instance
+with any SAT solver, adding one constant-folded copy of the circuit per
+universal counterexample, and write the final CNF as QDIMACS with one
+existential block. Note that elimination does nothing on it (every
+variable is an input there); inside the solver the copies are gate
+variables and are candidates.
+
+## Read first
+
+- `doc/rewrite/ARCHITECTURE.md` (10, 11.1) and `ROADMAP.md` for the
+  conventions of root-level rounds.
+- `src/elim.cpp` (header comment: schedule, level 0, learnt constraints,
+  proof steps), `src/vivify.cpp` (probing-like propagation with decisions,
+  saved phases, ticks budget), `src/simplify.cpp` (root units,
+  `add_root_units`).
+- `src/internal.cpp`, the search loop: where rounds are dispatched.
+- `doc/proof-format.md`: every derived constraint needs a QLRUP step.
+- CaDiCaL's `probe.cpp` and `decompose.cpp` for names and shape, as the
+  other files follow CaDiCaL.
+
+## What has to be right for QBF
+
+1. Two sides. Clauses and cubes are separate constraint sets (`Kind`), and
+   with QCIR input every gate has an existential variable for clauses and a
+   universal one for cubes. Do each technique per kind, as `elim.cpp` and
+   `vivify.cpp` do; an equivalence found in the clauses says nothing about
+   the cubes.
+2. Probing. Propagation includes universal reduction, so a conflict under
+   a probe on an existential literal `l` yields the clause `(-l)` only
+   through the usual analysis: derive the unit by conflict analysis (or
+   check that the learnt clause reduces to the unit), not by assuming unit
+   propagation is plain. Probe only primary literals of the kind
+   (existential for clauses). Dually for cubes.
+3. Equivalences. From binary clauses `(-a, b)` and `(-b, a)` over
+   existential variables (SCCs of the binary implication graph).
+   Substituting `b` by `a` is sound only if `a` may stand for `b` in every
+   reduction: `a` must depend on no more than `b` does. With cone
+   dependencies (`src/prefix.hpp`, `Cones`, including exclusion sets from
+   expansion) pick as representative a variable whose dependency set is
+   contained in that of every other member, and skip the class if there is
+   none. A class that contains a literal and its negation is a root
+   conflict of that kind. Universal literals are never substituted on the
+   clause side.
+4. Dependency learning (`--dl`, `src/depend.cpp`). Learnt dependencies
+   refer to variables; after substitution the representative has to carry
+   what the replaced variable had learnt, or dependencies have to be reset.
+5. Proofs. A substituted clause is the original resolved with the binary
+   clauses; emit it as a derived step with those premises and delete the
+   original. Keep the binaries of a replaced variable in the proof until
+   nothing refers to it. The certificate/model code (`model.cpp`,
+   `certificate.cpp`) needs the value of a replaced variable.
+
+## Interaction with existing code
+
+- Expansion keeps tables by variable (`Expander::gate_of`, `table`,
+  `input_copies`, `definition`, `creator`). A replaced variable must not
+  be handed out again: either freeze variables the expander still refers
+  to (`Flags::frozen`, used for input copies) or mark replaced variables
+  like `eliminated` and extend `restore_gate`.
+- Elimination: `ftab[v].eliminated`, occurrence lists, `elim_candidate`.
+  Decide the order of rounds; CaDiCaL runs probe/decompose before elim.
+- Decision variables: inputs are decision variables, gate variables are
+  not. Replacing an input by another input changes the decision heaps.
+- Units go through `simplifier.units` and `add_root_units`.
+- Options are numeric (`src/options.hpp`); add `--probe`, `--decompose`
+  with tick budgets, off by default until measured.
+
+## Testing and measuring
+
+- Build: release in a scratch build directory; also a sanitizer build.
+  `ctest` has tests that need paths of another machine (baseline solver,
+  the Lean checker) and a format check that already fails on untouched
+  files; those failures are not yours.
+- Fuzz verdicts against the same binary with the new options off:
+  `tests/fuzz_expand.sh` shows the pattern (`tests/qcir_synth.py`,
+  `tests/qcir_gen.py` families `reach:N`, `game:N`). Fuzz proofs with
+  `tests/fuzz_expand_proof.sh` and `tests/qlrup_check.py`. With `--proof`
+  expansion is off unless given, so proofs of the new rounds can be tested
+  with and without `--expand`.
+- Benchmarks: 376 QCIR instances, 900 s, 16 GB, 2 cores, seed 0, run by
+  the separate "barkla" session on the cluster. Current reference on
+  commit `4173934`: default (expansion on both sides) 266 solved, without
+  expansion 224, cqesto 221. Ask for solved counts, PAR2, time and memory
+  ratios on commonly solved instances, verdict disagreements and crashes.
+- Report conflicts and propagations per solved instance as well as time:
+  the aim is fewer conflicts, not faster propagation.
+
+## Open at hand-over
+
+- Proposed, not implemented: choose the expansion side by prefix (clause
+  side for exists-first with one universal block, cube side for
+  forall-first with one universal block, none with two or more universal
+  blocks); 275 solved on existing data against 266.
+- Expansion proofs use an extension step that only
+  `tests/qlrup_check.py` reads; the Lean checker and `tools/qlrup-trim.cc`
+  do not.
