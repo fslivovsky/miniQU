@@ -1,0 +1,293 @@
+// Equivalent literal substitution (decompose.cpp): clauses and cubes
+// through the same path, the side conditions D1-D3, conflicting
+// components, unit results, the schedule, and the proof steps, which the
+// internal checker replays.
+
+#include "checker.hpp"
+#include "internal_test.hpp"
+#include "proof.hpp"
+#include "recorder.hpp"
+#include "test.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <vector>
+
+using namespace miniqu;
+
+static constexpr Kind Clause = Kind::Clause, Cube = Kind::Cube;
+
+// An 'Internal' as for QCIR input with the technique on, the recorder and
+// the checker connected if traced, and without garbage collection.
+struct Fixture {
+  Internal internal;
+  Proof proof{&internal};
+
+  Fixture (const char *prefix, bool traced = false, int mode = 0) {
+    internal.opts.mode = mode;
+    internal.opts.decompose = 1;
+    internal.opts.gcfrac = 100;
+    internal.complete = true;
+    internal.init_tiers ();
+    declare (internal, prefix);
+    internal.size_watches ();
+    if (!traced)
+      return;
+    proof.connect (std::make_unique<Recorder> ());
+    proof.connect (std::make_unique<Checker> (internal));
+    internal.proof = &proof;
+  }
+  ~Fixture () { internal.proof = nullptr; }
+
+  Ref add (Kind kind, std::initializer_list<int> dimacs) {
+    return ::add (internal, kind, dimacs);
+  }
+  Ref learn (Kind kind, std::initializer_list<int> dimacs,
+             std::initializer_list<uint64_t> chain) {
+    const std::vector<Lit> ls = lits (dimacs);
+    const uint64_t id = internal.next_id++;
+    if (internal.proof)
+      proof.add_derived (id, kind, ls, std::vector<uint64_t> (chain));
+    return internal.new_constraint (id, kind, ls, true, 2);
+  }
+  uint64_t id (Ref ref) const {
+    return internal.proof ? deref (internal.arena, ref).id () : 0;
+  }
+  bool has (Kind kind, std::initializer_list<int> dimacs,
+            bool learnt = false) const {
+    std::vector<Lit> want = lits (dimacs);
+    std::sort (want.begin (), want.end ());
+    const auto &lists = learnt ? internal.redundant : internal.irredundant;
+    for (const Ref ref : lists[index (kind)]) {
+      const Constraint &c = deref (internal.arena, ref);
+      std::vector<Lit> got (c.begin (), c.end ());
+      std::sort (got.begin (), got.end ());
+      if (!c.garbage () && got == want)
+        return true;
+    }
+    return false;
+  }
+  size_t live (Kind kind) const {
+    size_t count = 0;
+    for (const auto *lists : {&internal.irredundant, &internal.redundant})
+      for (const Ref ref : (*lists)[index (kind)])
+        count += !deref (internal.arena, ref).garbage ();
+    return count;
+  }
+  bool replaced (int v) const {
+    return internal.ftab[(Var) v - 1].eliminated;
+  }
+
+  // Propagates at the root, runs one round, and checks the state after
+  // it.  Returns the root conflict.
+  Ref decompose () {
+    if (internal.model_cube == Ref::none)
+      internal.init_model_cube ();
+    CHECK (internal.propagate () == Ref::none);
+    internal.init_decompose ();
+    CHECK (internal.decomposing ());
+    const Ref conflict = internal.decompose ();
+    CHECK_EQ (internal.decision_level (), 0);
+    CHECK (!internal.decomposing ());
+    if (conflict == Ref::none && internal.status == Status::Unknown) {
+      CHECK (internal.propagate () == Ref::none);
+      internal.check_invariants ();
+    }
+    return conflict;
+  }
+};
+
+// (1) Clauses.  The gate variables 2 and 3 are equivalent by (-2 3) and
+// (2 -3); 3 is replaced by 2 in (1 -3 4) and in the learnt (3 4 5), and
+// the two binary clauses become tautologies.  Three ids are consumed with
+// and without a proof: the results, since each premise is a stored clause.
+static void test_clause (bool traced) {
+  Fixture f ("eEEee", traced);
+  const Ref a = f.add (Clause, {-2, 3});
+  f.add (Clause, {2, -3});
+  f.add (Clause, {1, -3, 4});
+  const Ref b = f.add (Clause, {2, 4, 5});
+  f.learn (Clause, {3, 4, 5}, {f.id (b), f.id (a)});
+  const uint64_t next = f.internal.next_id;
+  CHECK (f.decompose () == Ref::none);
+  CHECK (f.replaced (3) && !f.replaced (2));
+  CHECK (f.has (Clause, {1, -2, 4}));
+  CHECK (f.has (Clause, {2, 4, 5}, true));
+  CHECK_EQ (f.live (Clause), 3u);
+  CHECK_EQ (f.internal.stats.substituted[0], 1);
+  CHECK_EQ (f.internal.stats.decomposed[0], 2);
+  CHECK_EQ (f.internal.stats.decomposedeleted[0], 2);
+  CHECK_EQ (f.internal.next_id, next + 2);
+  if (traced)
+    CHECK_EQ (f.internal.stats.checked, 3);
+}
+
+// (2) The dual case for cubes over universal variables.
+static void test_cube () {
+  Fixture f ("aAAa", true);
+  f.add (Cube, {-2, 3});
+  f.add (Cube, {2, -3});
+  f.add (Cube, {1, -3, 4});
+  CHECK (f.decompose () == Ref::none);
+  CHECK (f.replaced (3));
+  CHECK (f.has (Cube, {1, -2, 4}));
+  CHECK_EQ (f.live (Cube), 1u);
+  CHECK_EQ (f.internal.stats.substituted[1], 1);
+}
+
+// (3) A longer cycle, 1 -> 2 -> 3 -> 4 -> 1: the premises of the members
+// further from the representative are derived for the proof (two per
+// polarity) and deleted after the round.
+static void test_chain () {
+  Fixture f ("EEEEe", true);
+  f.add (Clause, {-1, 2});
+  f.add (Clause, {-2, 3});
+  f.add (Clause, {-3, 4});
+  f.add (Clause, {-4, 1});
+  f.add (Clause, {2, -3, 5});
+  f.add (Clause, {-2, 4, 5});
+  f.add (Clause, {3, 4, 5});
+  CHECK (f.decompose () == Ref::none);
+  CHECK (!f.replaced (1) && f.replaced (2) && f.replaced (3) &&
+         f.replaced (4));
+  CHECK (f.has (Clause, {1, 5}));
+  CHECK_EQ (f.live (Clause), 1u);
+  CHECK_EQ (f.internal.stats.decomposedeleted[0], 6);
+}
+
+// (4) D1.  A decision variable is never replaced but can be the
+// representative, whatever the order; two decision variables stay as they
+// are.
+static void test_decision () {
+  for (const char *prefix : {"eEe", "Eee"}) {
+    Fixture f (prefix, true);
+    f.add (Clause, {-1, 2});
+    f.add (Clause, {1, -2});
+    f.add (Clause, {1, 2, 3});
+    CHECK (f.decompose () == Ref::none);
+    const int gate = prefix[0] == 'E' ? 1 : 2;
+    CHECK (f.replaced (gate) && !f.replaced (3 - gate));
+    CHECK (f.has (Clause, {3 - gate, 3}));
+  }
+  Fixture f ("eee");
+  f.add (Clause, {-1, 2});
+  f.add (Clause, {1, -2});
+  CHECK (f.decompose () == Ref::none);
+  CHECK_EQ (f.internal.stats.substituted[0], 0);
+  CHECK_EQ (f.live (Clause), 2u);
+}
+
+// (5) D2.  'exists 1 2 forall 3': the variable 2 occurs in a cube, so only
+// 1 can be replaced; with both in the cube nothing is.
+static void test_other_kind () {
+  {
+    Fixture f ("EEa", true);
+    f.add (Clause, {-1, 2});
+    f.add (Clause, {1, -2});
+    f.add (Cube, {2, 3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.replaced (1) && !f.replaced (2));
+  }
+  {
+    Fixture f ("EEa", true);
+    f.add (Clause, {-1, 2});
+    f.add (Clause, {1, -2});
+    f.add (Cube, {1, 2, 3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK_EQ (f.internal.stats.substituted[0], 0);
+  }
+}
+
+// (6) D3.  'exists 1 forall 2 exists 3': 1 stands for the gate variable
+// 3, which depends on more, and (2 3) becomes (1 2), which reduces to the
+// unit (1).  If 3 is the only candidate ('E a e' with the roles swapped)
+// nothing is replaced: 3 depends on 2 and 1 does not.  With cones under
+// which neither depends on 2 it is.
+static void test_dependencies () {
+  {
+    Fixture f ("eaE", true);
+    f.add (Clause, {-1, 3});
+    f.add (Clause, {1, -3});
+    f.add (Clause, {2, 3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.replaced (3));
+    CHECK_EQ (f.internal.stats.decomposeunits, 1);
+    CHECK (f.internal.val (L (1)) > 0);
+  }
+  {
+    Fixture f ("Eae", true);
+    f.add (Clause, {-1, 3});
+    f.add (Clause, {1, -3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK_EQ (f.internal.stats.substituted[0], 0);
+    CHECK_EQ (f.internal.stats.decomposeskipped, 2);
+  }
+  {
+    Fixture f ("Eaee", true);
+    f.internal.prefix.set_dependencies (2, 0, {});
+    f.add (Clause, {-1, 3});
+    f.add (Clause, {1, -3});
+    f.add (Clause, {-1, 2, 4});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.replaced (1));
+    CHECK (f.has (Clause, {2, -3, 4}));
+  }
+}
+
+// (7) A literal equivalent to its negation: 1 -> 2 -> -1 -> 3 -> 1.  The
+// two units and the empty clause are derived.
+static void test_conflict () {
+  Fixture f ("EEE", true);
+  f.add (Clause, {-1, 2});
+  f.add (Clause, {-2, -1});
+  f.add (Clause, {1, 3});
+  f.add (Clause, {-3, 1});
+  f.internal.init_model_cube ();
+  CHECK (f.internal.propagate () == Ref::none);
+  f.internal.init_decompose ();
+  CHECK (f.internal.decompose () == Ref::none);
+  CHECK (f.internal.status == Status::False);
+  CHECK (f.internal.stats.checked >= 3);
+}
+
+// (8) The schedule: before the search, then on conflicts, and after
+// probing learnt a hyper binary resolvent; QCIR input only, never in mode
+// 2.
+static void test_schedule () {
+  Fixture f ("EE");
+  f.add (Clause, {1, 2});
+  f.internal.opts.decomposeint = 5;
+  CHECK (f.decompose () == Ref::none);
+  CHECK_EQ (f.internal.lim.decompose, 10);
+  f.internal.stats.probehbr[0]++;
+  CHECK (f.internal.decomposing ());
+  CHECK (f.internal.decompose () == Ref::none);
+  CHECK (!f.internal.decomposing ());
+  f.internal.stats.conflicts = 15;
+  CHECK (f.internal.decomposing ());
+  f.internal.complete = false;
+  CHECK (!f.internal.decomposing ());
+  f.internal.complete = true;
+  f.internal.opts.mode = 2;
+  CHECK (!f.internal.decomposing ());
+  f.internal.opts.mode = 0;
+  f.internal.opts.decomposepre = 0;
+  f.internal.init_decompose ();
+  f.internal.stats.conflicts = 0;
+  CHECK (!f.internal.decomposing ());
+}
+
+int main () {
+  test_clause (false);
+  test_clause (true);
+  test_cube ();
+  test_chain ();
+  test_decision ();
+  test_other_kind ();
+  test_dependencies ();
+  test_conflict ();
+  test_schedule ();
+  return test_result ();
+}

@@ -111,3 +111,29 @@ variables and are candidates.
 - Expansion proofs use an extension step that only
   `tests/qlrup_check.py` reads; the Lean checker and `tools/qlrup-trim.cc`
   do not.
+
+## Status (first implementation)
+
+Built as `src/probe.cpp` (`--probe`) and `src/decompose.cpp`
+(`--decompose`), both off by default; ARCHITECTURE 10.0 has the summary,
+the head comments of the two files the arguments.
+
+- Tested: unit tests `test/unit/probe.cpp`, `test/unit/decompose.cpp`;
+  `tests/fuzz_probe.sh` (verdicts against the same binary with both off,
+  sanitizer build, families synth0, reach, game, qcnf, synth under twelve
+  option sets) and `tests/fuzz_probe_proof.sh` (proofs with
+  `tests/qlrup_check.py`). No wrong verdict and no rejected proof. One
+  timeout of the sanitizer build with `--probeint=1`: a probing round per
+  conflict costs far more than the search on small instances.
+- Measured only on generated instances (`tests/qcir_gen.py`), which says
+  little. reach 120/60, three seeds, conflicts default / `--probe
+  --probepre` / `--decompose` / both: 3718 / 869 / 507 / 509, 5268 / 5578
+  / 5442 / 4535, 9117 / 8998 / 8206 / 9648; time within +-30% except the
+  first (8.5 s to 5.4-5.9 s). The qcnf family is untouched (no binary
+  structure, no units). No clear direction: the benchmark run decides.
+- To ask of the cluster session: default against `--probe --probepre`,
+  `--decompose`, and both, each with and without `--no-expand
+  --no-expanddual`.
+- Left out: decision variables as replaced variables (extension stack),
+  decompose on QDIMACS, mode 2, effort relative to search ticks,
+  binary-first propagation.

@@ -3,6 +3,7 @@
 
 #include "arena.hpp"
 #include "constraint.hpp"
+#include "decompose.hpp"
 #include "elim.hpp"
 #include "ema.hpp"
 #include "expand.hpp"
@@ -14,6 +15,7 @@
 #include "message.hpp"
 #include "options.hpp"
 #include "prefix.hpp"
+#include "probe.hpp"
 #include "profile.hpp"
 #include "random.hpp"
 #include "stats.hpp"
@@ -235,6 +237,8 @@ struct Internal {
   Expander dual_expander;
   bool expanding_dual = false;
   Vivifier vivifier;
+  Prober prober;
+  Decomposer decomposer;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
   std::vector<Lit> model;     // literals of the next initial cube
@@ -323,6 +327,7 @@ struct Internal {
   // assign.cpp
   void assign (Lit, Ref reason);
   void replace_reason (Var, Ref unit);
+  void replace_implied_reason (Var, Ref binary);
   void new_level ();
 
   // propagate.hpp, propagate.cpp, propagate_ldq.cpp
@@ -438,6 +443,37 @@ struct Internal {
   void vivify_constraint (Ref);
   void vivify_kind (Kind, int64_t ticks);
   [[nodiscard]] Ref vivify ();
+
+  // probe.cpp
+  void init_probe ();
+  bool probing () const;
+  template <Kind K, Lone R>
+  [[nodiscard]] Ref probe_propagate_trail (size_t &head);
+  [[nodiscard]] Ref probe_propagate (Kind, size_t &head, bool ignore);
+  Var probe_dominator (Var, Var);
+  void probe_parent (Kind, Lit);
+  bool probe_hyper_binary (Kind, Ref reason, Var dom);
+  [[nodiscard]] bool probe_analyze (Kind, Ref conflict);
+  void probe_assign_unit (Kind, uint64_t id, Lit unit);
+  void probe_literal (Kind, Lit);
+  void probe_candidates (Kind);
+  void probe_kind (Kind, int64_t budget);
+  [[nodiscard]] Ref probe ();
+
+  // decompose.cpp
+  void init_decompose ();
+  bool decomposing () const;
+  bool decompose_candidate (Var) const;
+  bool depends_on_no_more (Var a, Var b);
+  void decompose_graph (Kind);
+  void decompose_components ();
+  void decompose_tree (Kind, uint32_t component, Lit root,
+                       Lit target = lit_undef);
+  void decompose_conflict (Kind, Lit);
+  void decompose_classes (Kind);
+  void decompose_substitute (Kind);
+  void decompose_kind (Kind);
+  [[nodiscard]] Ref decompose ();
 
   // collect.cpp
   bool collecting () const;

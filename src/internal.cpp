@@ -22,7 +22,10 @@
 // Vivification of learnt constraints ('vivify.cpp', '--vivify', modes 0 and
 // 1) has the same shape: due on a conflict schedule ('--vivifyint'), it
 // backtracks to level 0 first, runs after elimination had its turn, may
-// return a root conflict, and is never due right after a round.  When no
+// return a root conflict, and is never due right after a round.  Failed
+// literal probing ('probe.cpp', '--probe') and equivalent literal
+// substitution ('decompose.cpp', '--decompose') are two more rounds of that
+// shape, which run before elimination.  When no
 // decision variable is left, the clauses are satisfied (QDIMACS) and the
 // initial cube taken from the assignment is analysed like any satisfied
 // cube (4.5).  Analysis ends the search by deriving an empty constraint,
@@ -89,6 +92,8 @@ void Internal::search () {
   else // loading moved the lists that outgrew their first slots
     watches.compact ();
   init_reduce ();
+  init_probe ();
+  init_decompose ();
   init_elim ();
   init_vivify ();
   init_expand ();
@@ -99,6 +104,11 @@ void Internal::search () {
              complete ? "in mode 2" : "to QDIMACS input");
   if (opts.vivify && opts.mode == 2)
     VERBOSE (1, "vivification is not applied in mode 2");
+  if (opts.probe && opts.mode == 2)
+    VERBOSE (1, "probing is not applied in mode 2");
+  if (opts.decompose && (opts.mode == 2 || !complete))
+    VERBOSE (1, "equivalent literals are not replaced %s",
+             complete ? "in mode 2" : "in QDIMACS input");
   // 'terminated' is checked in every iteration, not only after a
   // propagation without conflict: conflicts can follow each other for
   // minutes (each learnt constraint or dependency leading to the next
@@ -124,6 +134,20 @@ void Internal::search () {
                    opts.expandmode == 1 && dual_expander.pending.empty ()
                        ? expand_clauses ()
                        : expand ();
+               root_conflict != Ref::none)
+        analyze (root_conflict);
+    } else if (probing ()) {
+      // Probing and equivalent literals come before elimination, as in
+      // CaDiCaL (probe.cpp, decompose.cpp); same shape.
+      if (decision_level ())
+        backtrack (0);
+      else if (const Ref root_conflict = probe ();
+               root_conflict != Ref::none)
+        analyze (root_conflict);
+    } else if (decomposing ()) {
+      if (decision_level ())
+        backtrack (0);
+      else if (const Ref root_conflict = decompose ();
                root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (eliminating ()) {

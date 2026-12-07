@@ -1371,6 +1371,62 @@ for elimination:
   ticks, deletion of subsumed or implied candidates, glue recomputation,
   instantiation, any tuning.
 
+Failed literal probing and equivalent literal substitution
+(`INPROCESSING-NOTE.md`; `probe.cpp`, `decompose.cpp`, whose head comments
+carry the soundness arguments) are built as two more root rounds, both off
+by default:
+
+- Probing (`--probe`), per kind. Probes are the roots of the binary
+  implication graph of the kind (a literal in a binary constraint whose
+  negation is in none). A probe is decided at level 1 and propagated on the
+  constraints of that kind only, with universal reduction as in the search.
+  A conflict is analysed to the first unique implication point, the unit is
+  reduced, stored as a root unit of the kind and propagated at once. A
+  conflict by a lone literal that yields no unit is retried with
+  `Lone::Ignore`. `Prober::fixed` skips a probe that was tried without a
+  result since the last root literal.
+- Hyper binary resolution (`--probehbr`): when a constraint with more than
+  two literals forces a literal and all its other literals are implied by
+  one dominator in the implication tree of the probe, the binary resolvent
+  is stored (learnt, `hyper` bit in the header) and becomes the reason; if
+  it subsumes the old reason, that one is deleted and the resolvent takes
+  its place. `reduce` deletes hyper constraints that were not used since
+  the last reduction.
+- Decompose (`--decompose`), per kind, QCIR input only. Strongly connected
+  components of the binary implication graph; the representative of a
+  component is its literal with the smallest dependency key that every
+  replaced literal may depend on (`depends_on_no_more`: cone containment
+  with `conedeps`, prefix depth otherwise). Replaced are only
+  non-decision, non-frozen variables that occur in no constraint of the
+  other kind. Every constraint with a replaced literal is rederived with
+  the representative (QLRUP step over the binary chain, then deletion); the
+  variable gets the `eliminated` flag and is never assigned again. A
+  component with a literal and its negation gives two units and the empty
+  constraint.
+- Scheduling: after `expanding ()`, before `eliminating ()`. Probing every
+  `probeint * (rounds + 1)` conflicts, first before the search with
+  `--probepre`; decompose alike (`--decomposepre` on by default) and after
+  every probing round that learnt a hyper binary resolvent.
+- Effort: `--probeticks` per round, split between the kinds; an absolute
+  bound as for vivification. With `--probeint=1` on small instances probing
+  costs a multiple of the search (measured: 40M probe propagations against
+  0.4M search propagations), so stress settings are slow by design.
+- Options: `probe` (0), `probeclause` (1), `probecube` (1), `probepre`
+  (0), `probeint` (2000), `probeticks` (10000000), `probehbr` (1),
+  `decompose` (0), `decomposeclause` (1), `decomposecube` (1),
+  `decomposepre` (1), `decomposeint` (2000). Counters: `proberounds`,
+  `probeprops`, `probeunits`, `probeskipped`, `probesubsumed`, per kind
+  `probed`, `probefailed`, `probehbr`; `decomposerounds`, `decomposeunits`,
+  `decomposeskipped`, per kind `substituted`, `decomposed`,
+  `decomposedeleted`; profiles `probe`, `decompose`.
+- Proofs: derived steps and deletions only; `tests/qlrup_check.py` verifies
+  them (`tests/fuzz_probe_proof.sh`). Verdicts are fuzzed against the same
+  binary with both off (`tests/fuzz_probe.sh`).
+- Not built: decision variables as replaced variables (needs an extension
+  stack, 10.4), decompose on QDIMACS input, mode 2, binary-first
+  propagation, effort relative to search ticks, equivalences across kinds,
+  any tuning on the benchmark set.
+
 ### 10.1 Scheduling
 
 Passes run only at decision level 0 with propagation complete. Two entry

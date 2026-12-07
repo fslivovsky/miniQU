@@ -134,6 +134,30 @@ namespace miniqu {
           "do not retry constraints that vivification left unchanged") \
   OPTION (vivifytier, 2, 1, 3, \
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
+  OPTION (probe, 0, 0, 1, \
+          "failed literal probing in inprocessing rounds (modes 0 and 1)") \
+  OPTION (probeclause, 1, 0, 1, "probe on the clauses, with probe") \
+  OPTION (probecube, 1, 0, 1, "probe on the cubes, with probe") \
+  OPTION (probepre, 0, 0, 1, "probe before the search, with probe") \
+  OPTION (probeint, 2000, 1, 1000000000, \
+          "conflicts between probing rounds (growing arithmetically)") \
+  OPTION (probeticks, 10000000, 0, 1000000000, \
+          "propagation ticks one probing round may spend") \
+  OPTION (probehbr, 1, 0, 1, \
+          "learn hyper binary resolvents while probing, with probe") \
+  OPTION (decompose, 0, 0, 1, \
+          "replace gate variables by equivalent literals (QCIR input, " \
+          "modes 0 and 1)") \
+  OPTION (decomposeclause, 1, 0, 1, \
+          "replace existential variables in the clauses, with decompose") \
+  OPTION (decomposecube, 1, 0, 1, \
+          "replace universal variables in the cubes, with decompose") \
+  OPTION (decomposepre, 1, 0, 1, \
+          "a round before the search, with decompose") \
+  OPTION (decomposeint, 2000, 1, 1000000000, \
+          "conflicts between rounds of decompose (growing " \
+          "arithmetically); a round also follows every probing round " \
+          "that learnt a hyper binary resolvent") \
   OPTION (expand, 1, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
           "with conedeps; off with a proof or check unless given)") \
