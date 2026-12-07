@@ -15,6 +15,15 @@ level. The gap is search effort on structured formulas. Expansion
 the same circuit under different assignments, shared only when
 syntactically equal.
 
+Caveat, measured afterwards: that formula is a worst case, not what the
+solver sees. miniQU itself (`--no-expanddual`, expansion on) refutes
+`JP-unsat-03-08-3` in 73 s with 262,831 conflicts, 4,763 expansions and
+only 17,841 copy variables (about four per expansion, through sharing and
+constant folding), and elimination is active there: copies are gate
+variables, 21,018 variables eliminated, 2,581 restored. Without
+elimination it takes 90 s. So the flat CNF overstates the gap; measure
+any new technique inside the solver on QCIR input, not on dumped CNF.
+
 How to rebuild that test formula: run a CEGAR loop over the QCIR instance
 with any SAT solver, adding one constant-folded copy of the circuit per
 universal counterexample, and write the final CNF as QDIMACS with one
