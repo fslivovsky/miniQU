@@ -84,6 +84,13 @@ namespace miniqu {
   KIND_COUNTER (substitutedouter) \
   KIND_COUNTER (decomposed) \
   KIND_COUNTER (decomposedeleted) \
+  COUNTER (subsumerounds) \
+  COUNTER (subsumechecked) \
+  KIND_COUNTER (subsumed) \
+  KIND_COUNTER (strengthened) \
+  COUNTER (strengthenedlits) \
+  COUNTER (subsumeunits) \
+  COUNTER (subsumepromoted) \
   COUNTER (extensions) \
   COUNTER (extendrestored) \
   COUNTER (collections) \

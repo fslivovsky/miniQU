@@ -19,6 +19,7 @@ struct Limit {
   int64_t vivify = 0;     // next vivification round
   int64_t probe = 0;      // next probing round
   int64_t decompose = 0;  // next round of decompose
+  int64_t subsume = 0;    // next round of subsumption
   double max_learnts = 0; // size trigger of 'reduce' (old policy)
   int64_t adjust = 0;     // conflicts until 'max_learnts' grows
 };

@@ -163,6 +163,20 @@ namespace miniqu {
           "conflicts between rounds of decompose (growing " \
           "arithmetically); a round also follows every probing round " \
           "that learnt a hyper binary resolvent") \
+  OPTION (subsume, 0, 0, 1, \
+          "subsumption and strengthening in inprocessing rounds (modes " \
+          "0 and 1)") \
+  OPTION (subsumeclause, 1, 0, 1, "on the clauses, with subsume") \
+  OPTION (subsumecube, 1, 0, 1, "on the cubes, with subsume") \
+  OPTION (subsumepre, 1, 0, 1, "a round before the search, with subsume") \
+  OPTION (subsumeint, 2000, 1, 1000000000, \
+          "conflicts between rounds of subsume (growing arithmetically)") \
+  OPTION (subsumeticks, 20000000, 0, 1000000000, \
+          "literal and list visits one round of subsume may spend") \
+  OPTION (subsumeocclim, 100, 1, 1000000000, \
+          "constraints connected per literal, with subsume") \
+  OPTION (subsumesize, 1000, 2, 1000000000, \
+          "largest constraint that takes part, with subsume") \
   OPTION (expand, 1, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
           "with conedeps; off with a proof or check unless given)") \

@@ -94,6 +94,7 @@ void Internal::search () {
   init_reduce ();
   init_probe ();
   init_decompose ();
+  init_subsume ();
   init_elim ();
   init_vivify ();
   init_expand ();
@@ -106,6 +107,8 @@ void Internal::search () {
     VERBOSE (1, "vivification is not applied in mode 2");
   if (opts.probe && opts.mode == 2)
     VERBOSE (1, "probing is not applied in mode 2");
+  if (opts.subsume && opts.mode == 2)
+    VERBOSE (1, "subsumption is not applied in mode 2");
   if (opts.decompose &&
       (opts.mode == 2 || (!complete && !opts.decomposedecision)))
     VERBOSE (1, "equivalent literals are not replaced %s",
@@ -149,6 +152,13 @@ void Internal::search () {
       if (decision_level ())
         backtrack (0);
       else if (const Ref root_conflict = decompose ();
+               root_conflict != Ref::none)
+        analyze (root_conflict);
+    } else if (subsuming ()) {
+      // Same shape (subsume.cpp); before elimination, as in CaDiCaL.
+      if (decision_level ())
+        backtrack (0);
+      else if (const Ref root_conflict = subsume ();
                root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (eliminating ()) {

@@ -20,6 +20,7 @@
 #include "profile.hpp"
 #include "random.hpp"
 #include "stats.hpp"
+#include "subsume.hpp"
 #include "tier.hpp"
 #include "vivify.hpp"
 #include "watch.hpp"
@@ -241,6 +242,7 @@ struct Internal {
   Prober prober;
   Decomposer decomposer;
   Extender extender;
+  Subsumer subsumer;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
   std::vector<Lit> model;     // literals of the next initial cube
@@ -462,6 +464,16 @@ struct Internal {
   void probe_candidates (Kind);
   void probe_kind (Kind, int64_t budget);
   [[nodiscard]] Ref probe ();
+
+  // subsume.cpp
+  void init_subsume ();
+  bool subsuming () const;
+  bool subsume_candidate (Ref) const;
+  Ref subsume_promote (Ref);
+  bool subsume_strengthen (Ref, Ref other, Var pivot);
+  bool subsume_try (Ref);
+  void subsume_kind (Kind, int64_t budget);
+  [[nodiscard]] Ref subsume ();
 
   // extend.cpp
   void push_extension (Kind, Var, Lit repr, uint64_t first,

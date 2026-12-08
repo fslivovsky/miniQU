@@ -174,3 +174,16 @@ variable now resets the dependencies. Fuzzed: QDIMACS with universal
 equivalences (`tests/qdimacs_equiv.py`) 1200 release and 1120 sanitizer
 runs, QCIR 2100 verdict runs, 320 proofs; nothing wrong. Not measured on
 the benchmark set.
+
+## Status (subsumption and strengthening)
+
+`src/subsume.cpp`, `--subsume`, off by default; ARCHITECTURE 10.0 and the
+head comment have the rules. Fuzzed with `--subsumeint=1`: QCIR 2400
+verdict runs on the release build (1551 with a result of the round) and
+200 on the sanitizer build, 360 proofs, QDIMACS 1200 runs with
+certificates; nothing wrong. On generated instances the default schedule
+finds almost nothing (the encodings have no subsumed constraints; one
+round every 2000 conflicts); with `--subsumeint=200` it deletes and
+shortens thousands of learnt constraints on reach 120/60 without fewer
+conflicts and at 2-3 s more time. To ask of the cluster: default against
+`--subsume` and `--subsume --subsumeint=200`.

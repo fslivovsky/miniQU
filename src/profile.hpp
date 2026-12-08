@@ -21,6 +21,7 @@ namespace miniqu {
   PROFILE (vivify, 2) \
   PROFILE (probe, 2) \
   PROFILE (decompose, 2) \
+  PROFILE (subsume, 2) \
   PROFILE (expand, 2) \
   PROFILE (collect, 2) \
   PROFILE (analyze, 3) \

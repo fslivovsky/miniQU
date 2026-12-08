@@ -1442,6 +1442,26 @@ by default:
   on `u`, a member with its negation: the reduced steps of the tree from
   `u` give the empty constraint) or `u` replaces its members. Counter
   `substitutedouter` per kind.
+- Subsumption and strengthening (`--subsume`, off by default;
+  `subsume.cpp`, ROADMAP M3.1), per kind, both input formats, modes 0 and
+  1; a root round between decompose and elimination. Constraints without
+  assigned literals are visited by size and compared with the smaller ones
+  connected at one literal each (CaDiCaL's one-watch scheme). A subsumed
+  constraint is deleted; a learnt constraint that subsumes an irredundant
+  one is stored again as irredundant first (the layouts differ, so it is a
+  derived copy). `D ∨ l` strengthens `C ∨ ¬l` with `D ⊆ C` to `C`, pivot of
+  either quantifier, reduced, in place as `strengthen_root` does. A header
+  bit (`subsume_tried`, cleared by `shrink`) keeps a constraint from being
+  compared again until two of its variables occur in a new constraint.
+  Options `subsume` (0), `subsumeclause`, `subsumecube`, `subsumepre` (1),
+  `subsumeint` (2000), `subsumeticks` (20000000), `subsumeocclim` (100),
+  `subsumesize` (1000). Counters `subsumerounds`, `subsumechecked`,
+  `subsumed` and `strengthened` per kind, `strengthenedlits`,
+  `subsumeunits`, `subsumepromoted`; profile `subsume`. Not built: use
+  inside elimination (backward subsumption with the resolvents), binary
+  constraints in lists of their own, effort relative to search ticks. A
+  round allocates a list per literal, which costs about half a second
+  with 1.5 million variables.
 - Not built: decision variables that occur in the other kind (inputs of a
   circuit: replacing one in the cubes as well keeps the truth value but is
   no QLRUP derivation), mode 2, binary-first propagation, effort relative

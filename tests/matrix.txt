@@ -127,6 +127,9 @@ probe-mode1-dl | --probe --probepre --probeint=50 -mode=1 -dl | yes | proberound
 decompose    | --decompose --decomposeint=50 | yes | decomposerounds | normal
 decompose-nodecision | --decompose --decomposeint=50 --no-decomposedecision | yes | decomposerounds | normal
 decompose-noouter | --decompose --decomposeint=50 --no-decomposeouter | yes | decomposerounds | normal
+subsume      | --subsume --subsumeint=50 | yes | subsumerounds subsumechecked | normal
+subsume-int1 | --subsume --subsumeint=1 --rootsimpdelay=0 | yes | subsumerounds subsumed.cube | stress | 4
+subsume-mode1-dl | --subsume --subsumeint=20 -mode=1 -dl | yes | subsumerounds | normal
 probe-decompose-elim | --probe --probepre --probeint=20 --decompose --decomposeint=20 --elim --elimint=20 --vivify --vivifyint=20 | yes | proberounds decomposerounds | normal
 vivify-elim-inp | --vivify --vivifyint=1 --elim --no-elimpre --elimint=1 --rootsimpdelay=0 | yes | vivifyrounds eliminprounds | stress | 4
 vivify-gc    | --vivify --vivifyint=1 --reduceint=2 --tier1glue=0 --tier2glue=0 --gcfrac=0 --vivifytier=3 | yes | vivifyrounds reductions collections | stress | 4

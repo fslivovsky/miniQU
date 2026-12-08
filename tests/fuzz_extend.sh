@@ -28,7 +28,7 @@ for seed in $(seq "$A" "$B"); do
         f=$T/$size-$seed.qdimacs
         python3 "$DIR/../qbfuzz.py" --seed="$seed" $params |
             python3 "$DIR/qdimacs_equiv.py" "$seed" $((2 + seed % 5)) > "$f"
-        timeout 60 "$SOLVER" -verb=0 "$@" --no-decompose "$f" > /dev/null 2>&1; want=$?
+        timeout 60 "$SOLVER" -verb=0 "$@" --no-decompose --no-subsume "$f" > /dev/null 2>&1; want=$?
         out=$(timeout 60 "$SOLVER" -verb=1 "$@" "$f" 2>&1); got=$?
         echo "$out" | awk '/^c stat extensions /{n += $4} END {exit !n}' && active=$((active + 1))
         cert=$(python3 "$DIR/check_cert.py" --reference "$SOLVER" --timeout 60 "$SOLVER" "$f" "$@" 2>&1)

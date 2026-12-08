@@ -19,7 +19,7 @@ for seed in $(seq "$A" "$B"); do
     else python3 "$DIR/qcir_gen.py" "${FAMILY%:*}" "$seed" "${FAMILY#*:}" > "$T/f.qcir"; fi
     out=$(timeout 60 "$SOLVER" -verb=1 "$@" --proof="$T/p" "$T/f.qcir" 2>&1); got=$?
     if [ $got != 10 ] && [ $got != 20 ]; then unsolved=$((unsolved + 1)); continue; fi
-    echo "$out" | awk '/^c stat (probeunits|probehbr\.|substituted\.)/{n += $4} END {exit !n}' && active=$((active + 1))
+    echo "$out" | awk '/^c stat (probeunits|probehbr\.|substituted\.|subsumed\.|strengthened\.)/{n += $4} END {exit !n}' && active=$((active + 1))
     want="s VERIFIED TRUE"; [ $got = 20 ] && want="s VERIFIED FALSE"
     verdict=$(python3 "$DIR/qlrup_check.py" "$T/f.qcir" "$T/p" 2>&1 | head -1)
     if [ "$verdict" = "$want" ]; then ok=$((ok + 1)); else
