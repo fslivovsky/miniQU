@@ -81,6 +81,7 @@ namespace miniqu {
   COUNTER (decomposeunits) \
   COUNTER (decomposeskipped) \
   KIND_COUNTER (substituted) \
+  KIND_COUNTER (substitutedouter) \
   KIND_COUNTER (decomposed) \
   KIND_COUNTER (decomposedeleted) \
   COUNTER (extensions) \

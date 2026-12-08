@@ -34,6 +34,11 @@ struct Decomposer {
   std::vector<Lit> repr;
   std::vector<uint64_t> premise;
   std::vector<uint32_t> reached; // per literal: the tree that reached it
+  // Trees from a secondary literal: per literal, whether its premise is
+  // the unit (~literal); the first such literal; a step being built.
+  std::vector<uint8_t> unit;
+  Lit reduced = lit_undef;
+  std::vector<Lit> step;
   uint32_t trees = 0;
   std::vector<Lit> queue;
 

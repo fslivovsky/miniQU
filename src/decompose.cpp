@@ -22,6 +22,17 @@
 // negation gives two complementary units and the empty constraint of kind
 // K.
 //
+// A secondary literal ('--decomposeouter', as in bloqqer).  A binary
+// K-constraint (x, ~u) with u secondary is stored only if x depends on u,
+// and such constraints are edges too.  A component then holds at most one
+// secondary variable u, every member depends on it, and no member comes
+// with its negation, or else the formula is decided: the constraints
+// (u, ~x) derived along the tree from u are reduced, which gives the empty
+// constraint or two complementary units ('decompose_outer').  Otherwise u
+// is the representative and replaces the members that pass D1 and D2;
+// D3 holds as every member is played after u.  The results are reduced
+// like any other, so u goes where nothing left depends on it.
+//
 // Substitution.  In each other component one variable is the
 // representative and the members that pass D1-D3 are replaced: every
 // K-constraint C with a literal x of a replaced variable is resolved with
@@ -80,9 +91,10 @@
 //
 // Learnt constraints are rewritten like irredundant ones.  None of the
 // rewritten constraints is a reason: each contains an unassigned variable.
-// Dependencies ('--dl') should not mention a replaced variable (a gate
-// variable is primary wherever it occurs); a round that finds one resets
-// them, as in 'elim.cpp'.
+// Dependencies ('--dl') should not mention a replaced gate variable (it
+// is primary wherever it occurs); a round that finds one resets them, as
+// in 'elim.cpp'.  A replaced decision variable can be a dependency of any
+// other one, so replacing one always resets them.
 //
 // Expansion ('expand.cpp') keeps tables by variable and may hand out a
 // replaced gate variable again.  Being flagged 'eliminated', it then gets
@@ -196,8 +208,10 @@ void Internal::decompose_graph (Kind kind) {
   const auto binary = [&] (const Constraint &c) {
     if (c.garbage () || c.size () != 2)
       return false;
+    // At most one literal is secondary: two would have been reduced.
     for (const Lit l : c)
-      if (val (l) || !prefix.is_primary (kind, var (l)))
+      if (val (l) ||
+          (!opts.decomposeouter && !prefix.is_primary (kind, var (l))))
         return false;
     return true;
   };
@@ -297,9 +311,15 @@ void Internal::decompose_components () {
 
 // Derives (root, ~w) for the literals w of the component reached from
 // 'root', breadth first, into 'premise'; up to 'target' if one is given.
+// With a secondary root the steps are reduced: (root, ~w) loses the root
+// if w does not depend on it and is then the unit (~w) ('unit', the first
+// such w in 'reduced'; the literals reached through w get units too), and
+// it is empty if w is secondary as well, which decides the formula.
 void Internal::decompose_tree (Kind kind, uint32_t component, Lit root,
                                Lit target) {
   Decomposer &d = decomposer;
+  const bool reducing = !prefix.is_primary (kind, var (root));
+  std::vector<Lit> &step = d.step;
   const uint32_t tree = ++d.trees;
   d.queue.assign (1, root);
   d.reached[index (root)] = tree;
@@ -318,11 +338,26 @@ void Internal::decompose_tree (Kind kind, uint32_t component, Lit root,
       else {
         const uint64_t id = next_id++;
         // A unit if 'w' is the negation of the root.
-        const Lit lits[2] = {root, ~w};
-        const std::span<const Lit> step{lits, ~w == root ? 1u : 2u};
+        step.clear ();
+        if (!d.unit[index (u)] && ~w != root)
+          step.push_back (root);
+        step.push_back (~w);
+        if (reducing) {
+          d.unreduced = step;
+          prefix.qreduce (step, kind);
+        }
         if (proof) {
           const uint64_t ids[2] = {d.premise[index (u)], edge.id ()};
           proof->add_derived (id, kind, step, ids);
+        }
+        if (step.empty ()) {
+          found_empty (kind, d.unreduced);
+          return;
+        }
+        if (reducing && step.size () == 1) {
+          d.unit[index (w)] = 1;
+          if (d.reduced == lit_undef)
+            d.reduced = w;
         }
         d.temporary.push_back ({id, {root, ~w}});
         d.premise[index (w)] = id;
@@ -358,6 +393,8 @@ void Internal::decompose_classes (Kind kind) {
   d.repr.assign (nodes, lit_undef);
   d.premise.assign (nodes, 0);
   d.reached.assign (nodes, 0);
+  d.unit.assign (nodes, 0);
+  d.reduced = lit_undef;
   d.trees = 0;
   const auto key = [&] (Var v) {
     return prefix.has_cones () ? prefix.cones[v].bound : prefix.depth (v);
@@ -365,11 +402,16 @@ void Internal::decompose_classes (Kind kind) {
   for (uint32_t c = 1; c < d.begins.size (); c++) {
     const std::span<const Lit> members{d.members.data () + d.begins[c - 1],
                                        d.begins[c] - d.begins[c - 1]};
+    Lit outer = lit_undef;
     for (const Lit x : members)
-      if (d.component[index (~x)] == c) {
-        decompose_conflict (kind, x);
-        return;
-      }
+      if (!prefix.is_primary (kind, var (x)))
+        outer = x;
+    if (outer == lit_undef)
+      for (const Lit x : members)
+        if (d.component[index (~x)] == c) {
+          decompose_conflict (kind, x);
+          return;
+        }
     // D2 needs one pass over the other kind, made when a component exists.
     if (!d.scanned) {
       d.scanned = true;
@@ -381,6 +423,12 @@ void Internal::decompose_classes (Kind kind) {
             for (const Lit l : o)
               d.other[var (l)] = 1;
         }
+    }
+    if (outer != lit_undef) {
+      decompose_outer (kind, c, members, outer);
+      if (status != Status::Unknown)
+        return;
+      continue;
     }
     // The members by dependency bound; the mirror component (the
     // negations) sees the same variables and decides alike.
@@ -426,6 +474,71 @@ void Internal::decompose_classes (Kind kind) {
         d.replaced.push_back (b);
       LOG ("literal %u replaced by %u", index (x), index (root));
     }
+  }
+}
+
+// A component with the secondary literal 'outer' ('--decomposeouter').
+// The tree from it derives (outer, ~x) for every member x, reduced.  The
+// formula is decided if there is a second secondary literal (a step is
+// empty), if a member does not depend on 'outer' (its step is a unit, and
+// so is the step of its negation in the tree from '~outer'), or if a
+// member comes with its negation ((outer, ~x) and (outer, x) give (outer),
+// which is reduced).  Otherwise the members that pass D1 and D2 are
+// replaced by 'outer', which they all depend on.
+void Internal::decompose_outer (Kind kind, uint32_t c,
+                                std::span<const Lit> members, Lit outer) {
+  Decomposer &d = decomposer;
+  const auto conclude = [&] (Lit first, Lit second,
+                             std::span<const Lit> move) {
+    const uint64_t id = next_id++;
+    if (proof) {
+      const uint64_t ids[2] = {d.premise[index (first)],
+                               d.premise[index (second)]};
+      proof->add_derived (id, kind, {}, ids);
+    }
+    found_empty (kind, move);
+  };
+  decompose_tree (kind, c, outer);
+  if (status != Status::Unknown)
+    return;
+  if (const Lit w = d.reduced; w != lit_undef) {
+    LOG ("literal %u is equivalent to %u and does not depend on it",
+         index (w), index (outer));
+    decompose_tree (kind, d.component[index (~outer)], ~outer);
+    if (status != Status::Unknown)
+      return;
+    if (!d.unit[index (~w)]) {
+      // A stored constraint that reduction has not seen: reduce it here.
+      const uint64_t id = next_id++;
+      if (proof)
+        proof->add_derived (id, kind, {&w, 1}, {&d.premise[index (~w)], 1});
+      d.premise[index (~w)] = id;
+    }
+    conclude (w, ~w, {});
+    return;
+  }
+  for (const Lit x : members)
+    if (x != outer && d.component[index (~x)] == c) {
+      conclude (x, ~x, {&outer, 1});
+      return;
+    }
+  for (const Lit x : members) {
+    const Var b = var (x);
+    if (x == outer)
+      continue;
+    assert (prefix.is_primary (kind, b));
+    if (!decompose_candidate (b) ||
+        (prefix.vars[b].decision && !prefix.vars[var (outer)].decision)) {
+      stats.decomposeskipped++;
+      continue;
+    }
+    d.repr[index (x)] = outer;
+    if (!sign (x)) {
+      d.replaced.push_back (b);
+      stats.substitutedouter[index (kind)]++;
+    }
+    LOG ("literal %u replaced by the secondary literal %u", index (x),
+         index (outer));
   }
 }
 
@@ -518,6 +631,9 @@ void Internal::decompose_substitute (Kind kind) {
       }
     }
     push_extension (kind, b, root, kept[0], kept[1]);
+    // Any decision variable may list it as a dependency, watched or not,
+    // and would wait for its assignment.
+    d.dependent |= opts.dl != 0;
   }
   for (const Ref ref : d.garbage)
     mark_garbage (ref);

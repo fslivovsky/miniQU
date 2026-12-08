@@ -480,6 +480,8 @@ struct Internal {
   void decompose_tree (Kind, uint32_t component, Lit root,
                        Lit target = lit_undef);
   void decompose_conflict (Kind, Lit);
+  void decompose_outer (Kind, uint32_t component, std::span<const Lit>,
+                        Lit outer);
   void decompose_classes (Kind);
   void decompose_substitute (Kind);
   void decompose_kind (Kind);

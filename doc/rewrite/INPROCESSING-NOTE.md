@@ -155,3 +155,22 @@ in both encodings stay (replacing one in the cubes too is no derivation).
   runs and 240 proofs, none wrong. On the generated QCIR families few
   decision variables are replaced (17 in 150 runs) and 2 were restored, so
   the restore path has little coverage beyond the unit tests.
+
+## Status (benchmark r17, replacement by an outer literal)
+
+Cluster run r17 on `cb87cd1` (376 QCIR instances, 900 s): default 266
+solved, `--probe --probepre` 270 with about 10% fewer conflicts on
+commonly solved instances, `--decompose` 265, both 266; without expansion
+224 / 224 / 227 / 226. No crash or disagreement. The extension stack was
+used in 93 runs, only on copies made by expansion.
+
+After that run: `--decomposeouter` (on with `--decompose`) replaces a
+variable by an equivalent literal of the other quantifier that it depends
+on, as bloqqer does, and decides the formula when such an equivalence
+cannot hold. Fixed with it: under `--dl` a replaced decision variable
+could remain an unwatched dependency of another variable, which then
+waited for it ("no eligible decision variable"); replacing a decision
+variable now resets the dependencies. Fuzzed: QDIMACS with universal
+equivalences (`tests/qdimacs_equiv.py`) 1200 release and 1120 sanitizer
+runs, QCIR 2100 verdict runs, 320 proofs; nothing wrong. Not measured on
+the benchmark set.

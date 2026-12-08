@@ -1435,6 +1435,13 @@ by default:
   `--expandkeep`. Counters `extensions`, `extendrestored`. Fuzzed on
   QDIMACS with added equivalences, verdicts and certificates
   (`tests/fuzz_extend.sh`).
+- A literal of the other quantifier (`--decomposeouter`, on with
+  `--decompose`; bloqqer does the same): binary constraints `(x, ~u)` with
+  `u` secondary are edges too. A component with such a `u` either decides
+  the formula (a second secondary variable, a member that does not depend
+  on `u`, a member with its negation: the reduced steps of the tree from
+  `u` give the empty constraint) or `u` replaces its members. Counter
+  `substitutedouter` per kind.
 - Not built: decision variables that occur in the other kind (inputs of a
   circuit: replacing one in the cubes as well keeps the truth value but is
   no QLRUP derivation), mode 2, binary-first propagation, effort relative

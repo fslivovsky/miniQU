@@ -260,6 +260,81 @@ static void test_extension_chain () {
   in.check_invariants ();
 }
 
+// (4c) A secondary literal ('--decomposeouter').  'forall 1 exists 2 3':
+// the gate variable 2 equals the universal variable 1 and is replaced by
+// it; (2 3) becomes (1 3) and (-2 3 4) becomes (-1 3 4).  Not without the
+// option.
+static void test_outer (bool traced) {
+  for (const int on : {1, 0}) {
+    Fixture f ("aEee", traced);
+    f.internal.opts.decomposeouter = on;
+    f.add (Clause, {-1, 2});
+    f.add (Clause, {1, -2});
+    f.add (Clause, {2, 3});
+    f.add (Clause, {-2, 3, 4});
+    CHECK (f.decompose () == Ref::none);
+    CHECK_EQ (f.replaced (2), on != 0);
+    CHECK_EQ (f.internal.stats.substitutedouter[0], on);
+    CHECK_EQ (f.has (Clause, {1, 3}), on != 0);
+    CHECK_EQ (f.has (Clause, {-1, 3, 4}), on != 0);
+    CHECK_EQ (f.live (Clause), on ? 2u : 4u);
+  }
+  // A decision variable goes on the extension stack.
+  Fixture g ("aeE", traced);
+  g.add (Clause, {-1, 2});
+  g.add (Clause, {1, -2});
+  g.add (Clause, {2, -3});
+  CHECK (g.decompose () == Ref::none);
+  CHECK (g.replaced (2));
+  CHECK_EQ (g.internal.stats.extensions, 1);
+  CHECK (g.has (Clause, {1, -3}));
+}
+
+// (4d) Secondary literals that decide the formula: two universal
+// variables in one component; a member that does not depend on the
+// universal variable (1 is left of 2 and equal to 3, which equals 2); a
+// member with its negation.
+static void test_outer_conflict (bool traced) {
+  {
+    Fixture f ("aaE", traced);
+    f.add (Clause, {-1, 3});
+    f.add (Clause, {1, -3});
+    f.add (Clause, {-2, 3});
+    f.add (Clause, {2, -3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.internal.status == Status::False);
+  }
+  {
+    Fixture f ("eaE", traced);
+    f.add (Clause, {-1, 3});
+    f.add (Clause, {1, -3});
+    f.add (Clause, {-3, 2});
+    f.add (Clause, {3, -2});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.internal.status == Status::False);
+  }
+  {
+    Fixture f ("aEE", traced);
+    f.add (Clause, {-1, 2});
+    f.add (Clause, {1, -2});
+    f.add (Clause, {2, 3});
+    f.add (Clause, {-2, -3});
+    f.add (Clause, {-2, 3});
+    f.add (Clause, {2, -3});
+    CHECK (f.decompose () == Ref::none);
+    CHECK (f.internal.status == Status::False);
+  }
+  // Cubes: 'exists 1 forall 2', the universal gate variable 2 equals the
+  // existential variable 1.
+  Fixture f ("eAa", traced);
+  f.add (Cube, {-1, 2});
+  f.add (Cube, {1, -2});
+  f.add (Cube, {2, 3});
+  CHECK (f.decompose () == Ref::none);
+  CHECK (f.replaced (2));
+  CHECK (f.has (Cube, {1, 3}));
+}
+
 // (5) D2.  'exists 1 2 forall 3': the variable 2 occurs in a cube, so only
 // 1 can be replaced; with both in the cube nothing is.
 static void test_other_kind () {
@@ -373,6 +448,10 @@ int main () {
   test_extension (false);
   test_extension (true);
   test_extension_chain ();
+  test_outer (false);
+  test_outer (true);
+  test_outer_conflict (false);
+  test_outer_conflict (true);
   test_other_kind ();
   test_dependencies ();
   test_conflict ();

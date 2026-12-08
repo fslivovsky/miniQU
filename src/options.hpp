@@ -154,6 +154,9 @@ namespace miniqu {
   OPTION (decomposedecision, 1, 0, 1, \
           "also replace decision variables (extension stack; this is " \
           "what makes decompose apply to QDIMACS input)") \
+  OPTION (decomposeouter, 1, 0, 1, \
+          "also replace a variable by an equivalent literal of the " \
+          "other quantifier that it depends on") \
   OPTION (decomposepre, 1, 0, 1, \
           "a round before the search, with decompose") \
   OPTION (decomposeint, 2000, 1, 1000000000, \
