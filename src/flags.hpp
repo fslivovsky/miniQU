@@ -18,6 +18,11 @@ struct Flags {
   // A decision variable replaced by an equivalent literal: 'eliminated'
   // too, and it has a live entry on the extension stack ('extend.cpp').
   bool replaced = false;
+  // Per kind (bit 'index (kind)'): the variable is in a constraint of
+  // that kind that was added or shortened since the last complete round
+  // of 'subsume.cpp' (CaDiCaL's 'subsume' flag).  Only kept with
+  // '--subsume'.
+  unsigned char subsume = 0;
 };
 
 } // namespace miniqu

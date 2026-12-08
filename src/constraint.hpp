@@ -16,8 +16,8 @@ namespace miniqu {
 // Layout of a clause or cube in the arena (ARCHITECTURE 5.2): one header
 // word, the literals, then optional trailing words.
 //
-//   word 0          bits 0-6: kind, redundant, garbage, moved, reason,
-//                   has_id, subsume_tried; bits 7-31: size
+//   word 0          bits 0-5: kind, redundant, garbage, moved, reason,
+//                   has_id; bits 6-31: size
 //   words 1..size   literals
 //   if redundant    one word: bits 0-13 saturating glue, 14-15 used,
 //                   16 vivified, 17 hyper, 18-31 reserved
@@ -48,8 +48,7 @@ class Constraint {
   static constexpr uint32_t moved_bit = 1u << 3;
   static constexpr uint32_t reason_bit = 1u << 4;
   static constexpr uint32_t has_id_bit = 1u << 5;
-  static constexpr uint32_t subsume_bit = 1u << 6;
-  static constexpr unsigned size_shift = 7;
+  static constexpr unsigned size_shift = 6;
   static constexpr uint32_t flags_mask = (1u << size_shift) - 1;
   static constexpr unsigned glue_bits = 14;
   static constexpr uint32_t glue_mask = (1u << glue_bits) - 1;
@@ -131,7 +130,6 @@ public:
     const uint32_t *trailing = word (1 + size ());
     std::copy (trailing, trailing + trailing_words (), word (1 + new_size));
     store_size (new_size);
-    head &= ~subsume_bit;
     return freed;
   }
 
@@ -159,10 +157,6 @@ public:
   bool reason () const { return test (reason_bit); }
   bool has_id () const { return test (has_id_bit); }
   void set_garbage (bool v) { set (garbage_bit, v); }
-  // Compared by a round of 'subsume.cpp' without a result, and not
-  // shortened since ('shrink' clears it).
-  bool subsume_tried () const { return test (subsume_bit); }
-  void set_subsume_tried (bool v) { set (subsume_bit, v); }
   void set_reason (bool v) { set (reason_bit, v); }
 
   // Only redundant constraints store a glue.

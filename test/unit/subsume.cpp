@@ -1,7 +1,7 @@
 // Subsumption and strengthening (subsume.cpp): S1 with promotion of a
 // learnt subsuming constraint, S2 with reduction, units and the empty
-// constraint, both kinds, the tried flag, the schedule, and the proof
-// steps, which the internal checker replays.
+// constraint, both kinds, the flags of new variables, the schedule, and the
+// proof steps, which the internal checker replays.
 
 #include "checker.hpp"
 #include "internal_test.hpp"
@@ -160,7 +160,7 @@ static void test_cube (bool traced) {
   CHECK_EQ (f.live (Cube), 3u);
 }
 
-// (5) The tried flag and the schedule.  A second round compares nothing;
+// (5) The flags and the schedule.  A second round compares nothing;
 // a new constraint brings back the ones that share two variables with it.
 static void test_schedule () {
   Fixture f ("eeeee");

@@ -1450,9 +1450,10 @@ by default:
   constraint is deleted; a learnt constraint that subsumes an irredundant
   one is stored again as irredundant first (the layouts differ, so it is a
   derived copy). `D ∨ l` strengthens `C ∨ ¬l` with `D ⊆ C` to `C`, pivot of
-  either quantifier, reduced, in place as `strengthen_root` does. A header
-  bit (`subsume_tried`, cleared by `shrink`) keeps a constraint from being
-  compared again until two of its variables occur in a new constraint.
+  either quantifier, reduced, in place as `strengthen_root` does. The
+  variables of added and shortened constraints are flagged per kind
+  (`Flags::subsume`), and a round compares only constraints with two
+  flagged variables; a complete round clears the flags.
   Options `subsume` (0), `subsumeclause`, `subsumecube`, `subsumepre` (1),
   `subsumeint` (2000), `subsumeticks` (20000000), `subsumeocclim` (100),
   `subsumesize` (1000). Counters `subsumerounds`, `subsumechecked`,

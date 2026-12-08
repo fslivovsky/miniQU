@@ -18,8 +18,6 @@ struct Subsumer {
   // Per variable: 1 or -1 if the candidate has the positive or negative
   // literal, else 0.
   std::vector<int8_t> marks;
-  // Per variable: it occurs in a constraint that no round has tried.
-  std::vector<uint8_t> added;
 
   std::vector<Lit> lits;       // the strengthened candidate
   std::vector<Lit> unreduced;  // the same before reduction (certificate)

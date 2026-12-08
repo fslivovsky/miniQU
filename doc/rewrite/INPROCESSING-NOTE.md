@@ -187,3 +187,11 @@ round every 2000 conflicts); with `--subsumeint=200` it deletes and
 shortens thousands of learnt constraints on reach 120/60 without fewer
 conflicts and at 2-3 s more time. To ask of the cluster: default against
 `--subsume` and `--subsume --subsumeint=200`.
+
+The first version (`71f7ab9`) kept a "tried" bit in the constraint
+header and so halved the largest constraint size: `2.1.qcir` then failed
+with "constraint of 35139850 literals is too large" in every
+configuration (found by the r18 run). The header is as before now; what
+is new since the last complete round is recorded per variable and kind
+(`Flags::subsume`), and a candidate is compared when at least two of its
+variables are flagged. Fuzzed again: 1700 verdict runs, 180 proofs.

@@ -36,11 +36,13 @@
 //     ('simplifier.units', 'add_root_units'); the empty constraint
 //     decides the formula.
 //
-// What is tried.  A constraint that a round compared without a result is
-// flagged ('Constraint::subsume_tried').  Later rounds compare it again
-// only if at least two of its variables occur in a constraint without the
-// flag (new, or shortened since), as CaDiCaL does with its 'subsume' marks
-// of variables; it is connected either way.
+// What is tried.  The variables of every constraint that is added or
+// shortened are flagged ('Flags::subsume', per kind; 'new_constraint',
+// 'shrink_constraint'), and a round compares the constraints with at least
+// two flagged variables, as CaDiCaL does: only those can be subsumed or
+// strengthened by something new.  All are connected.  A round that visits
+// its whole schedule clears the flags of its kind; one that runs out of
+// ticks leaves them, so the next one starts over.
 //
 // Effort.  '--subsumeticks' visits of literals and of list entries per
 // round, split between the kinds that are on.  When they are spent the
@@ -241,18 +243,14 @@ void Internal::subsume_kind (Kind kind, int64_t budget) {
   s.schedule.clear ();
   s.occs.assign (2 * vars, {});
   s.marks.assign (vars, 0);
-  s.added.assign (vars, 0);
   s.ticks = 0;
   for (const auto *lists : {&irredundant, &redundant})
     for (const Ref ref : (*lists)[index (kind)]) {
       if (!subsume_candidate (ref))
         continue;
       s.schedule.push_back (ref);
-      const Constraint &c = deref (arena, ref);
-      if (!c.subsume_tried ())
-        for (const Lit l : c)
-          s.added[var (l)] = 1;
     }
+  const unsigned char bit = static_cast<unsigned char> (1u << index (kind));
   std::stable_sort (
       s.schedule.begin (), s.schedule.end (), [&] (Ref a, Ref b) {
         return deref (arena, a).size () < deref (arena, b).size ();
@@ -263,18 +261,13 @@ void Internal::subsume_kind (Kind kind, int64_t budget) {
     // Strengthening may have shortened an earlier candidate below the
     // size of this one's predecessors; sizes in the lists are checked.
     const Constraint &c = deref (arena, ref);
-    bool wanted = !c.subsume_tried ();
-    if (!wanted) {
-      int fresh = 0;
-      for (const Lit l : c)
-        fresh += s.added[var (l)];
-      wanted = fresh > 1;
-    }
-    if (wanted && s.ticks < budget) {
+    int fresh = 0;
+    for (const Lit l : c)
+      fresh += (ftab[var (l)].subsume & bit) != 0;
+    if (fresh > 1 && s.ticks < budget) {
       stats.subsumechecked++;
       if (!subsume_try (ref))
         continue;
-      deref (arena, ref).set_subsume_tried (true);
     }
     // Connect it.
     const Constraint &d = deref (arena, ref);
@@ -285,6 +278,9 @@ void Internal::subsume_kind (Kind kind, int64_t budget) {
     if (s.occs[index (best)].size () < (size_t) opts.subsumeocclim)
       s.occs[index (best)].push_back (ref);
   }
+  if (s.ticks < budget && status == Status::Unknown)
+    for (Flags &f : ftab)
+      f.subsume &= static_cast<unsigned char> (~bit);
   std::vector<Ref> ().swap (s.schedule);
   std::vector<std::vector<Ref>> ().swap (s.occs);
 }

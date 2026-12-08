@@ -118,6 +118,8 @@ Ref Internal::new_constraint (uint64_t id, Kind kind,
   const Ref ref =
       alloc_constraint (arena, lits, kind, learnt, stored_id (id));
   Constraint &c = deref (arena, ref);
+  if (opts.subsume)
+    mark_subsume (kind, lits);
   assert (c.has_id () == (proof != nullptr));
   if (learnt)
     c.set_glue (glue);
@@ -193,11 +195,21 @@ void Internal::mark_garbage (Ref ref) {
   watches.smudge (kind, watch_key (kind, c[1]));
 }
 
+// The variables of a new or shortened constraint: a round of 'subsume.cpp'
+// compares the constraints that have two of them.
+void Internal::mark_subsume (Kind kind, std::span<const Lit> lits) {
+  const unsigned char bit = static_cast<unsigned char> (1u << index (kind));
+  for (const Lit l : lits)
+    ftab[var (l)].subsume |= bit;
+}
+
 // The caller keeps the watches consistent: either the first two literals
 // stay, or the constraint is detached before and attached after.
 void Internal::shrink_constraint (Ref ref, uint32_t new_size) {
   Constraint &c = deref (arena, ref);
   arena.free (c.shrink (new_size));
+  if (opts.subsume)
+    mark_subsume (c.kind (), c.lits ());
   LOG (ref, "shrunk");
 }
 

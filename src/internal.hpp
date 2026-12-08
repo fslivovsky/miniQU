@@ -467,6 +467,7 @@ struct Internal {
 
   // subsume.cpp
   void init_subsume ();
+  void mark_subsume (Kind, std::span<const Lit>);
   bool subsuming () const;
   bool subsume_candidate (Ref) const;
   Ref subsume_promote (Ref);
