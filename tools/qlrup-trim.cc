@@ -10,6 +10,13 @@
 // the antecedents that it uses for the last time.  Literals are never kept in
 // memory.
 //
+// Lazy expansion (doc/proof-format.md, "Instantiation").  An instance (i) is
+// treated like a derived step whose one antecedent is its premise.  Extension
+// steps (x) are all kept: which copies an instance or another copy needs can
+// only be told by computing images, and they are few.  An assignment (e) is
+// kept if an extension step or a kept instance refers to it, i.e. comes before
+// the next assignment.
+//
 // Identifier reuse: pass 1 keeps a hash table id -> index of the live step
 // defining it; derived steps resolve their antecedents through it at the moment
 // they are read (i.e. to the most recent earlier definition), a definition
@@ -84,15 +91,16 @@ class Input {
   u64 base_ = 0;
 };
 
-enum Kind : u8 { ORIG = 0, DER = 1, DEL = 2 };
+enum Kind : u8 { ORIG = 0, DER = 1, DEL = 2, ASSIGN = 3, EXT = 4, INST = 5 };
 
 struct Step {
   Kind kind = ORIG;
   u64 id = 0;
   int term = 0;  // 0 clause, 1 term
-  u64 gate = 0;
+  u64 gate = 0;  // ORIG: the gate; EXT: the new variable
+  u64 base = 0;  // EXT
   std::vector<i64> lits;
-  std::vector<u64> ants;  // antecedents for DER, identifiers for DEL
+  std::vector<u64> ants;  // antecedents for DER, the premise for INST, identifiers for DEL
 };
 
 class Parser {
@@ -187,6 +195,26 @@ class Parser {
       s.kind = DEL;
       s.id = 0;
       binIds(s.ants);
+    } else if (c == 'e') {
+      s.kind = ASSIGN;
+      s.id = 0;
+      binLits(s.lits);
+    } else if (c == 'x') {
+      s.kind = EXT;
+      s.id = 0;
+      s.gate = varint();
+      s.base = varint();
+      if (s.gate >= MAX_VAR || s.base >= MAX_VAR) fail("variable too large");
+      binLits(s.lits);
+    } else if (c == 'i') {
+      s.kind = INST;
+      s.id = binId();
+      u64 t = varint();
+      if (t > 1) fail("invalid constraint type (expected 0 or 1)");
+      s.term = (int)t;
+      s.gate = 0;
+      s.ants.push_back(binId());
+      binLits(s.lits);
     } else {
       stepOff_ = in_.offset() - 1;
       fail(std::string("unknown step tag 0x") + hex(c));
@@ -292,11 +320,28 @@ class Parser {
     }
     stepOff_ = in_.offset();
     int c = in_.peek();
-    if (c == 'o' || c == 'd') {
+    if (c == 'o' || c == 'd' || c == 'e' || c == 'x' || c == 'i') {
       in_.get();
       int n = in_.peek();
       if (n >= 0 && n != '\n' && !isBlank(n)) fail("unknown step type");
-      if (c == 'o') {
+      if (c == 'e') {
+        s.kind = ASSIGN;
+        s.id = 0;
+        textLits(s.lits);
+      } else if (c == 'x') {
+        s.kind = EXT;
+        s.id = 0;
+        s.gate = textId();
+        s.base = textId();
+        textLits(s.lits);
+      } else if (c == 'i') {
+        s.kind = INST;
+        s.id = textId();
+        s.term = textType();
+        s.gate = 0;
+        s.ants.push_back(textId());
+        textLits(s.lits);
+      } else if (c == 'o') {
         s.kind = ORIG;
         s.id = textId();
         s.term = textType();
@@ -316,7 +361,7 @@ class Parser {
       textIds(s.ants);
       if (s.ants.empty()) fail("derived step without antecedents");
     } else {
-      fail("unknown step type (expected 'o', 'd' or a number)");
+      fail("unknown step type (expected 'o', 'd', 'e', 'x', 'i' or a number)");
     }
     expectEol();
     return true;
@@ -394,6 +439,61 @@ class Output {
       }
       byte('\n');
     }
+  }
+  void lits(const std::vector<i64>& ls) {
+    for (i64 l : ls) {
+      if (binary_) {
+        varint(l < 0 ? (u64(-l) << 1) | 1 : u64(l) << 1);
+      } else {
+        if (l < 0) {
+          byte('-');
+          dec(u64(-l));
+        } else {
+          dec(u64(l));
+        }
+        byte(' ');
+      }
+    }
+    if (binary_) varint(0);
+    else byte('0');
+  }
+  void num(u64 v) {
+    if (binary_) varint(v);
+    else {
+      dec(v);
+      byte(' ');
+    }
+  }
+  void tag(char c) {
+    byte(c);
+    if (!binary_) byte(' ');
+  }
+  void eol() {
+    if (!binary_) byte('\n');
+  }
+  void assignment(const Step& s) {
+    tag('e');
+    lits(s.lits);
+    eol();
+  }
+  void extension(const Step& s) {
+    tag('x');
+    num(s.gate);
+    num(s.base);
+    lits(s.lits);
+    eol();
+  }
+  void instance(const Step& s, u64 id, u64 premise) {
+    tag('i');
+    num(id);
+    if (binary_) varint((u64)s.term);
+    else {
+      byte(s.term ? 't' : 'c');
+      byte(' ');
+    }
+    num(premise);
+    lits(s.lits);
+    eol();
   }
   void deletion(const std::vector<u64>& ids) {
     if (binary_) {
@@ -584,7 +684,10 @@ int run(int argc, char** argv) {
   antStart.push_back(0);
   IdMap map;
   u64 nOrig = 0, nDer = 0, nDel = 0, litsRead = 0, antsRead = 0;
+  u64 nAssign = 0, nExt = 0, nInst = 0, keptAssign = 0, keptInst = 0;
   u64 conclusion = UINT64_MAX;
+  std::vector<u8> keepAssign;                     // per assignment step, in order
+  std::vector<std::pair<u32, u32>> instAssign;  // instance (step index) and its assignment
   {
     Parser p(inPath, inBinary);
     Step s;
@@ -594,10 +697,27 @@ int run(int argc, char** argv) {
         for (u64 d : s.ants) map.erase(d);
         continue;
       }
+      if (s.kind == ASSIGN) {
+        nAssign++;
+        keepAssign.push_back(0);
+        continue;
+      }
+      if (s.kind == EXT) {
+        nExt++;
+        if (!keepAssign.empty()) keepAssign.back() = 1;
+        continue;
+      }
       if (ids.size() >= 0xFFFFFFF0ull) throw std::runtime_error("too many steps (more than 2^32)");
       u32 idx = (u32)ids.size();
-      if (s.kind == DER) {
-        nDer++;
+      if (s.kind == INST) {
+        if (keepAssign.empty())
+          throw ParseError("error at byte offset " + std::to_string(p.offset()) + ": instance " +
+                           std::to_string(s.id) + " without an assignment");
+        instAssign.push_back({idx, (u32)(keepAssign.size() - 1)});
+      }
+      if (s.kind == DER || s.kind == INST) {
+        if (s.kind == DER) nDer++;
+        else nInst++;
         for (u64 a : s.ants) {
           u32 r;
           if (!map.get(a, r)) {
@@ -612,10 +732,10 @@ int run(int argc, char** argv) {
       }
       litsRead += s.lits.size();
       ids.push_back(s.id);
-      flags.push_back(s.kind == DER ? 1 : 0);
+      flags.push_back(s.kind == ORIG ? 0 : 1);
       antStart.push_back(ants.size());
       map.set(s.id, idx);
-      if (s.kind == DER && s.lits.empty()) {
+      if (s.kind != ORIG && s.lits.empty()) {
         conclusion = idx;
         break;
       }
@@ -635,6 +755,8 @@ int run(int argc, char** argv) {
     if (flags[i] & 1)
       for (u64 k = antStart[i]; k < antStart[i + 1]; k++) flags[ants[k]] |= 2;
   }
+  for (const auto& [inst, assign] : instAssign)
+    if (flags[inst] & 2) keepAssign[assign] = 1;
   std::vector<u32> lastUse(nSteps, UINT32_MAX);
   for (u64 i = 0; i <= conclusion; i++)
     if ((flags[i] & 3) == 3)
@@ -650,9 +772,22 @@ int run(int argc, char** argv) {
     Parser p(inPath, inBinary);
     Step s;
     std::vector<u64> antIds, delIds;
-    u64 idx = 0, counter = 0;
+    u64 idx = 0, counter = 0, assign = 0;
     while (idx <= conclusion && p.next(s)) {
       if (s.kind == DEL) continue;
+      if (s.kind == ASSIGN) {
+        if (keepAssign[assign++]) {
+          out.assignment(s);
+          keptAssign++;
+          litsKept += s.lits.size();
+        }
+        continue;
+      }
+      if (s.kind == EXT) {
+        out.extension(s);
+        litsKept += s.lits.size();
+        continue;
+      }
       if (s.id != ids[idx]) throw std::runtime_error("input file changed between passes");
       u64 i = idx++;
       if (!(flags[i] & 2)) continue;
@@ -660,7 +795,7 @@ int run(int argc, char** argv) {
       if (renumber) newId[i] = (u32)oid;
       antIds.clear();
       delIds.clear();
-      if (s.kind == DER) {
+      if (s.kind == DER || s.kind == INST) {
         for (u64 k = antStart[i]; k < antStart[i + 1]; k++) {
           u32 a = ants[k];
           antIds.push_back(renumber ? newId[a] : ids[a]);
@@ -669,13 +804,15 @@ int run(int argc, char** argv) {
             delIds.push_back(antIds.back());
           }
         }
-        keptDer++;
+        if (s.kind == DER) keptDer++;
+        else keptInst++;
         antsKept += antIds.size();
       } else {
         keptOrig++;
       }
       litsKept += s.lits.size();
-      out.step(s, oid, antIds);
+      if (s.kind == INST) out.instance(s, oid, antIds[0]);
+      else out.step(s, oid, antIds);
       // No deletion after the conclusion: the proof ends there.
       if (!delIds.empty() && i != conclusion) {
         out.deletion(delIds);
@@ -709,6 +846,10 @@ int run(int argc, char** argv) {
     fprintf(stderr, "  steps kept:                    original %llu, derived %llu (%.2f%% of %llu)\n",
             (unsigned long long)keptOrig, (unsigned long long)keptDer,
             nSteps ? 100.0 * double(keptOrig + keptDer) / double(nSteps) : 0.0, (unsigned long long)nSteps);
+    if (nAssign || nExt || nInst)
+      fprintf(stderr, "  expansion: assignments %llu of %llu kept, extension steps %llu (all kept), instances %llu of %llu kept\n",
+              (unsigned long long)keptAssign, (unsigned long long)nAssign, (unsigned long long)nExt,
+              (unsigned long long)keptInst, (unsigned long long)nInst);
     fprintf(stderr, "  literals:       read %llu, written %llu\n", (unsigned long long)litsRead,
             (unsigned long long)litsKept);
     fprintf(stderr, "  antecedent ids: read %llu, written %llu\n", (unsigned long long)antsRead,

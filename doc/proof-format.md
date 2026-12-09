@@ -267,9 +267,11 @@ and `1` for a term.
   extension step and rejects the two clauses of extension steps, so proofs
   written with `--expandproof=0` or an `--expandmode` other than 0 are
   rejected.
-- `tools/qlrup-trim.cc` (no extension or instantiation steps yet either) removes the steps that are not needed to derive the
+- `tools/qlrup-trim.cc` removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
   constraint (`qlrup-trim [--binary|--text] [--renumber] INPUT OUTPUT`).
+  Of the steps of lazy expansion it keeps all extension steps, and the
+  assignments that an extension step or a needed instance refers to.
 
 ## Text format details
 
