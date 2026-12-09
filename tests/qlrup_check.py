@@ -659,6 +659,14 @@ class Checker:
             nu[u] = l > 0
         primary = f.orig_existential if t == 'c' else f.orig_universal
         secondary = f.orig_universal if t == 'c' else f.orig_existential
+        # The literals must cover every assigned variable base depends on:
+        # the copy is taken under the whole assignment.
+        if 1 <= base <= f.nvars:
+            for u in self.alpha:
+                if u not in nu and f.depends(base, u):
+                    raise Fail('extension variable %d: base %d depends on '
+                               'the assigned variable %d, which is not '
+                               'listed' % (v, base, u))
         if 1 <= base <= f.n and primary(base):
             pass
         elif f.n < base <= f.nvars:

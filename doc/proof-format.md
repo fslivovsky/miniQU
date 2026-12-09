@@ -199,7 +199,8 @@ The image of a negative literal is the negated image.
     x <var> <base> <lit> ... <lit> 0
 
 declares `<var>` as the copy of `<base>` under the listed literals, which
-must be literals of the current assignment. `<base>` is a variable of the
+must be literals of the current assignment and include every assigned
+variable that `<base>` depends on. `<base>` is a variable of the
 file of the other quantifier than the assigned ones, or a gate. For a gate,
 its inputs' images must leave a definition as above, which becomes the
 definition of `<var>`; an extension variable declared later with the same
