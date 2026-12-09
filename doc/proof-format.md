@@ -136,7 +136,10 @@ gate of the QCIR file or an earlier extension variable; `<base>` is an
 existential variable of the file, a gate, or an earlier extension variable;
 the literals are over universal variables of the file, at most one per
 variable. miniQU writes these steps for the copies of gates and variables
-that lazy expansion (`--expand`) adds.
+that lazy expansion adds, always after an assignment step (see
+"Instantiation" below, which also says what a copy is then). Without an
+assignment step, as earlier versions of miniQU wrote them, the rest of this
+section applies.
 
 An extension variable occurs only in clauses. It depends on the universal
 variables `<base>` depends on, except those of the literals. (For a chain of
@@ -173,8 +176,7 @@ next such step. With an assignment of universal variables the steps below
 are about clauses and the copies are existential variables; with an
 assignment of existential variables they are about terms and the copies are
 universal variables that occur only in terms. miniQU writes these steps for
-lazy expansion (`--expand`, and `--expanddual` for terms) unless
-`--expandproof=0` asks for the derivations by resolution described above.
+lazy expansion (`--expand`, and `--expanddual` for terms).
 
 **Images.** Under the current assignment every variable and gate has an
 image, a constant or a literal:
@@ -264,9 +266,8 @@ and `1` for a term.
   (assignments, copies of gates and of variables, instances); a copy of a
   variable needs every variable of the other quantifier before it to be
   assigned, which is what miniQU writes. It does not read the literals of an
-  extension step and rejects the two clauses of extension steps, so proofs
-  written with `--expandproof=0` or an `--expandmode` other than 0 are
-  rejected.
+  extension step and rejects the two clauses of extension steps, which only
+  earlier versions of miniQU wrote.
 - `tools/qlrup-trim.cc` in the qu-check repository removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
   constraint (`qlrup-trim [--binary|--text] [--renumber] [--formula FILE.qcir]

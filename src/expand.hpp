@@ -130,29 +130,10 @@ struct Expander {
   int64_t interval = 1; // every so many requests are considered
   int64_t sweep_at = 0; // live variables at which the next sweep is due
 
-  // Proof ('prove_copy').  For a gate or input whose value changes under
-  // the assignment being expanded, with code c: the ids of the clauses
-  // (S, -v, c) and (S, v, -c), 0 if the clause is not needed (it would
-  // contain a true constant), where S are literals the assignment makes
-  // false, kept in 'support'.
-  struct Equivalence {
-    uint64_t forward = 0, backward = 0;
-    uint32_t begin = 0, end = 0;
-  };
-  std::vector<Equivalence> equivalence; // per original gate
-  std::unordered_map<Var, Equivalence> input_equivalence;
-  std::vector<Lit> support;
-  std::vector<uint8_t> support_mark; // per universal variable
-  std::vector<uint64_t> temporary;   // clauses of the current expansion
-  // Per variable added by expansion: the id of the first clause of its
-  // definition as the proof keeps it (the others follow), 0 for a copy of
-  // an input.
-  std::vector<uint64_t> definition;
-  std::vector<uint32_t> codes; // of the inputs of the gate being copied
-  bool fresh = false;          // 'expansion_gate' made a new variable
-  // The proof has instantiation steps ('--expandproof'): the checker
-  // computes the copies itself, and only new variables are declared.
-  bool instances = false;
+  // Proof: the clauses of the output that the instances refer to; they
+  // are deleted at the end of the expansion.
+  std::vector<uint64_t> temporary;
+  bool fresh = false; // 'expansion_gate' made a new variable
 };
 
 } // namespace miniqu

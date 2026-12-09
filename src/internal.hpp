@@ -299,19 +299,12 @@ struct Internal {
   bool expansion_wanted ();
   bool expanding () const;
   [[nodiscard]] Ref expand ();
-  void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0,
-                             Var axiom = no_var);
+  void add_expansion_clause (std::vector<Lit> &lits, Var axiom = no_var);
   void declare_copy (Var gate, Var copy, const std::string &assignment);
-  void add_copy_clauses (Var copy, uint64_t definition);
+  void add_copy_clauses (Var copy);
   void restore_gate (Var);
   uint32_t expansion_exclusion (std::span<const Var> vars);
   void forget_expansions ();
-  void prove_copy (uint32_t gate, const std::string &assignment,
-                   uint32_t value, bool fresh);
-  Expander::Equivalence prove_input (Lit, uint32_t code,
-                                     const std::string &assignment);
-  uint64_t expansion_step (std::span<const Lit> lits,
-                           std::span<const uint64_t> premises, bool keep);
   uint64_t expansion_axiom (Var gate, std::span<const Lit> lits);
   uint32_t expansion_gate (bool conjunction, std::vector<uint32_t> &inputs);
   void detach (Ref);

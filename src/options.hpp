@@ -166,9 +166,6 @@ namespace miniqu {
   OPTION (expandphase, 0, 0, 1, \
           "a copy of an input variable starts with the saved phase of " \
           "the input (0: false, as every new variable)") \
-  OPTION (expandproof, 1, 0, 1, \
-          "proofs of expansion by instantiation steps (0: by resolution " \
-          "gate by gate; clause side with expandmode=0 only)") \
   OPTION (expandkeep, 0, 0, 1000000000, \
           "forget the expansions used least when the live variables " \
           "added by expansion exceed this percentage of the original " \
