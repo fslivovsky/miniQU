@@ -269,9 +269,11 @@ and `1` for a term.
   rejected.
 - `tools/qlrup-trim.cc` removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
-  constraint (`qlrup-trim [--binary|--text] [--renumber] INPUT OUTPUT`).
-  Of the steps of lazy expansion it keeps all extension steps, and the
-  assignments that an extension step or a needed instance refers to.
+  constraint (`qlrup-trim [--binary|--text] [--renumber] [--formula FILE.qcir]
+  INPUT OUTPUT`). Of the steps of lazy expansion it keeps all extension steps,
+  and the assignments that an extension step or a needed instance refers to;
+  with `--formula` it computes the images itself and keeps only the extension
+  steps that a kept step mentions or used.
 
 ## Text format details
 
