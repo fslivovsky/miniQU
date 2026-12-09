@@ -260,7 +260,10 @@ and `1` for a term.
 
 - `tests/qlrup_check.py FORMULA.qcir PROOF` is a simple reference checker.
 - [qu-check](https://github.com/fslivovsky/qu-check) is a checker written and
-  verified in Lean. It does not know extension and instantiation steps yet.
+  verified in Lean. Of the steps of lazy expansion it checks assignments,
+  copies of gates and instances; it rejects proofs with copies of variables
+  (written when a variable of the other quantifier is right of an assigned
+  one) and the clauses of the extension steps without an assignment.
 - `tools/qlrup-trim.cc` (no extension or instantiation steps yet either) removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
   constraint (`qlrup-trim [--binary|--text] [--renumber] INPUT OUTPUT`).
