@@ -55,7 +55,7 @@ CMakePresets.json       release / debug / asan / log presets
 src/                    the new solver (this document)
 test/unit/              unit tests (one executable per module, run by ctest)
 tests/                  system tests: fuzzers, regress.sh, evaluators, cert check
-tools/                  qlrup-trim
+(the proof trimmer qlrup-trim is in the qu-check repository)
 bench/                  benchmark harness and small result files
 doc/rewrite/            ARCHITECTURE.md, ROADMAP.md, STATUS.md, reviews/
 minisat/                old solver, frozen; never edited, removed only when the
@@ -86,7 +86,7 @@ Build rules:
   Usage: `taskset -c 0-47 cmake --preset release && taskset -c 0-47 cmake
   --build --preset release -j16` (lower half of the cores, here 0-47 of 96;
   timed benchmarks use the upper half). Targets: `miniQU` (binary), `miniqu`
-  (static library), `qlrup-trim`, `unit-tests` (all unit test executables),
+  (static library), `unit-tests` (all unit test executables),
   and `ctest --preset <p>` runs them plus a 20-seed fuzz (from M1-T05 on; in
   M1-T02 ctest runs the unit tests and the `format` test). Presets also
   include `release-clang` (release with `clang++`, to keep the code

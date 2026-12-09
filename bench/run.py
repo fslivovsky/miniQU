@@ -49,7 +49,8 @@ DEFAULT_BENCH_DIR = "/home/ec2-user/benchmarks/qcir"
 DEFAULT_CHECKER = "/home/ec2-user/qu-check/.lake/build/bin/qlrup-check"
 DEFAULT_PROOF_DIR = "/home/ec2-user/miniqu-work/proofs"
 DEFAULT_LOG_DIR = "/home/ec2-user/miniqu-work/logs"
-DEFAULT_TRIM = "/home/ec2-user/miniqu-work/build/release/qlrup-trim"
+# The trimmer is built in the qu-check repository (make).
+DEFAULT_TRIM = "/home/ec2-user/qu-check/.lake/build/bin/qlrup-trim"
 COLUMNS = ["instance", "family", "result", "exit", "wall", "cpu", "rss_mb",
            "proof_status", "proof_check_sec", "proof_bytes", "proof_trim_bytes"]
 MAX_LONG_PROOF_JOBS = 6  # with a checker limit of an hour or more: 6 x 8 GB of proofs at most

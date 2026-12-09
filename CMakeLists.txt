@@ -87,12 +87,6 @@ if(STATIC_BINARIES)
   target_link_libraries(miniQU -static)
 endif()
 
-# Proof trimmer (see doc/proof-format.md).
-add_executable(qlrup-trim tools/qlrup-trim.cc)
-
-if(STATIC_BINARIES)
-  target_link_libraries(qlrup-trim -static)
-endif()
 
 enable_testing()
 
@@ -197,4 +191,4 @@ endif()
 #--------------------------------------------------------------------------------------------------
 # Installation targets:
 
-install(TARGETS miniQU qlrup-trim RUNTIME DESTINATION bin)
+install(TARGETS miniQU RUNTIME DESTINATION bin)

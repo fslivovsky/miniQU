@@ -65,7 +65,7 @@ seed as `-rnd-init -rnd-seed=N` (`bench/run.py --seed-args "-rnd-init -rnd-seed=
 ### 1.4 Build and unit tests
 
     cd ~/miniQU
-    cmake --preset release && cmake --build --preset release -j6    # ../miniqu-work/build/release/miniQU, qlrup-trim
+    cmake --preset release && cmake --build --preset release -j6    # ../miniqu-work/build/release/miniQU (qlrup-trim is in qu-check)
     ctest --preset release -j6                                      # expected: 46 of 46
 
 Presets: `release`, `release-clang`, `debug` (assertions, `--log`), `asan` (address and undefined
