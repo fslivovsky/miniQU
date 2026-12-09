@@ -55,6 +55,9 @@ public:
   // The new existential variable 'v' is the copy of 'base' under the
   // assignment that makes the universal literals 'lits' true.
   void add_extension (Var v, Var base, std::span<const Lit> lits);
+  void add_assignment (std::span<const Lit> lits);
+  void add_instance (uint64_t id, Kind, uint64_t premise,
+                     std::span<const Lit> lits);
   void delete_constraint (const Constraint &);
 
   // Replaces 'c' by the shorter constraint 'new_lits' derived from

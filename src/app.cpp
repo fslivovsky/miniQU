@@ -164,7 +164,7 @@ bool App::cones () const {
 
 // Which sides are expanded ('--expand': 1, '--expanddual': 2).  Both are
 // on by default.  A proof with expansion has extension steps that only
-// tests/qlrup_check.py reads, the cube side has no proof at all, and the
+// tests/qlrup_check.py reads, and the
 // internal checker cannot follow either: with '--proof' or '--check' a
 // side is expanded only if its option is given.
 int App::expansion () const {

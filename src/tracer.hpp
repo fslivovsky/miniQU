@@ -36,6 +36,17 @@ public:
     (void) var, (void) base, (void) lits;
   }
 
+  // The assignment of input variables that the following extension and
+  // instantiation steps refer to: 'lits' are true under it.
+  virtual void add_assignment (std::span<const int> lits) { (void) lits; }
+
+  // The constraint 'premise' instantiated under the current assignment
+  // and reduced (doc/proof-format.md, "Instantiation").
+  virtual void add_instance (uint64_t id, Kind, uint64_t premise,
+                             std::span<const int> lits) {
+    (void) id, (void) premise, (void) lits;
+  }
+
   // An initial cube taken from a satisfying assignment (4.5); it has no
   // premises and cannot be expressed in QLRUP.
   virtual void add_model_cube (uint64_t id, std::span<const int> lits) = 0;

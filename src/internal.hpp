@@ -299,7 +299,9 @@ struct Internal {
   bool expansion_wanted ();
   bool expanding () const;
   [[nodiscard]] Ref expand ();
-  void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0);
+  void add_expansion_clause (std::vector<Lit> &lits, uint64_t premise = 0,
+                             Var axiom = no_var);
+  void declare_copy (Var gate, Var copy, const std::string &assignment);
   void add_copy_clauses (Var copy, uint64_t definition);
   void restore_gate (Var);
   uint32_t expansion_exclusion (std::span<const Var> vars);

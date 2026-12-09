@@ -245,6 +245,19 @@ def _text_step(toks):
         if pos != len(toks):
             raise Fail('trailing tokens after final 0')
         return ('x', v, base, lits)
+    if toks[0] == 'e':
+        lits, pos = _ints_to_zero(toks, 1)
+        if pos != len(toks):
+            raise Fail('trailing tokens after final 0')
+        return ('e', lits)
+    if toks[0] == 'i':
+        if len(toks) < 5:
+            raise Fail('truncated instantiation step')
+        cid, t, premise = int(toks[1]), _ctype(toks[2]), int(toks[3])
+        lits, pos = _ints_to_zero(toks, 4)
+        if pos != len(toks):
+            raise Fail('trailing tokens after final 0')
+        return ('i', cid, t, premise, lits)
     if toks[0] == 'd':
         ids, pos = _ints_to_zero(toks, 1)
         if pos != len(toks):
@@ -342,6 +355,13 @@ def parse_binary(data):
                 v = r.num()
                 base = r.num()
                 yield where, ('x', v, base, r.lits())
+            elif tag == ord('e'):
+                yield where, ('e', r.lits())
+            elif tag == ord('i'):
+                cid = r.num()
+                t = r.ctype()
+                premise = r.num()
+                yield where, ('i', cid, t, premise, r.lits())
             else:
                 raise Fail('unknown step tag byte %d' % tag)
         except Fail as e:
@@ -356,7 +376,7 @@ class Checker:
     def __init__(self, formula):
         self.f = formula
         self.cons = {}           # id -> (type, frozenset of literals)
-        self.stats = {'o': 0, 'a': 0, 'd': 0, 'x': 0}
+        self.stats = {'o': 0, 'a': 0, 'd': 0, 'x': 0, 'e': 0, 'i': 0}
         # Extension variables: v -> (base, literals of the assignment,
         # root, excluded).  v is the copy of 'base' under the assignment;
         # 'root' is the variable or gate of the formula at the end of the
@@ -364,14 +384,30 @@ class Checker:
         # depends on that are not in 'excluded' (the variables assigned
         # along the chain).
         self.ext = {}
+        # Instantiation (doc/proof-format.md).  The current assignment
+        # (variable -> value) and its type: 'c' if it assigns universal
+        # variables (copies are existential and occur in clauses), 't' if
+        # it assigns existential variables (copies are universal and occur
+        # in terms).  Per extension variable its type; for a copy of a gate
+        # declared under an assignment its definition (kind, literals); per
+        # type the variable of each definition, and the copies of each base
+        # by the variables and values of their part of the assignment; the
+        # images of gates under the current assignment.
+        self.alpha = None
+        self.atype = None
+        self.amask = 0
+        self.exttype = {}
+        self.extdef = {}
+        self.deftab = {'c': {}, 't': {}}
+        self.copies = {'c': {}, 't': {}}
+        self.memo = {}
 
     def check_lits(self, lits, t='c'):
         for l in lits:
             if l == 0 or (abs(l) > self.f.nvars and
-                          (t != 'c' or abs(l) not in self.ext)):
-                raise Fail('literal %d is not a variable of the formula%s'
-                           % (l, ' or an extension variable'
-                              if t == 'c' else ''))
+                          self.exttype.get(abs(l)) != t):
+                raise Fail('literal %d is not a variable of the formula '
+                           'or an extension variable of this type' % l)
             if -l in lits:
                 raise Fail('complementary literals %d and %d' % (l, -l))
         return set(lits)
@@ -387,14 +423,26 @@ class Checker:
         self.check_new_id(cid)
         C = self.check_lits(lits, t)
         if gate in self.ext:
-            if t != 'c':
-                raise Fail('id %d: extension variable %d has no terms'
-                           % (cid, gate))
+            what = 'clause' if t == 'c' else 'term'
+            if t != self.exttype[gate]:
+                raise Fail('id %d: extension variable %d has no %ss'
+                           % (cid, gate, what))
+            # A term is the negation of a clause, as for gates.
+            S = C if t == 'c' else {-l for l in C}
             base, nu = self.ext[gate][:2]
             neg = {-l for l in nu}
-            if not (neg | {-base, gate} <= C or neg | {base, -gate} <= C):
-                raise Fail('id %d: clause does not follow from extension '
-                           'variable %d' % (cid, gate))
+            ok = neg | {-base, gate} <= S or neg | {base, -gate} <= S
+            if not ok and gate in self.extdef:
+                kind, ins = self.extdef[gate]
+                if kind == 'and':
+                    defs = ([{-gate, l} for l in ins] +
+                            [{gate} | {-l for l in ins}])
+                else:
+                    defs = [{gate, -l} for l in ins] + [{-gate} | set(ins)]
+                ok = any(cl <= S for cl in defs)
+            if not ok:
+                raise Fail('id %d: %s does not follow from extension '
+                           'variable %d' % (cid, what, gate))
         elif gate == 0:
             if f.output not in C:
                 raise Fail('id %d: %s does not contain the output literal %d'
@@ -430,7 +478,224 @@ class Checker:
             return v not in excluded and self.f.depends(root, v)
         return self.f.depends(b, v)
 
+    def assignment(self, lits):
+        """e lits: the assignment that makes lits true, for the extension
+        and instantiation steps that follow."""
+        f = self.f
+        if not lits:
+            raise Fail('empty assignment')
+        alpha = {}
+        for l in lits:
+            v = abs(l)
+            if not 1 <= v <= f.n:
+                raise Fail('assignment: %d is not a quantified variable' % v)
+            if v in alpha:
+                raise Fail('assignment: variable %d twice' % v)
+            alpha[v] = l > 0
+        types = {f.qtype[v] for v in alpha}
+        if len(types) != 1:
+            raise Fail('assignment of existential and universal variables')
+        self.alpha = alpha
+        self.atype = 'c' if types == {'a'} else 't'
+        self.memo = {}
+        # What can change: the assigned variables, and the variables of the
+        # other quantifier right of one of them (they may have copies).
+        first = min(f.block[v] for v in alpha)
+        mask = 0
+        for v in alpha:
+            mask |= 1 << v
+        q = 'e' if self.atype == 'c' else 'a'
+        for v in range(1, f.n + 1):
+            if f.qtype[v] == q and f.block[v] > first:
+                mask |= 1 << v
+        self.amask = mask
+
+    def lookup(self, base):
+        """The copy of base declared under a part of the current
+        assignment, if it is still the variable of its definition."""
+        t = self.atype
+        for dom, table in self.copies[t].get(base, {}).items():
+            try:
+                key = tuple(self.alpha[u] for u in dom)
+            except KeyError:
+                continue
+            v = table.get(key)
+            if v is None:
+                continue
+            d = self.extdef.get(v)
+            if d is None or self.deftab[t].get(d) == v:
+                return v
+        return None
+
+    def image_var(self, v):
+        """The image of the variable or gate v under the current
+        assignment: True, False or a literal."""
+        f = self.f
+        if v > f.nvars:
+            return v
+        if v <= f.n:
+            if v in self.alpha:
+                return self.alpha[v]
+            if self.amask >> v & 1:
+                c = self.lookup(v)
+                if c is not None:
+                    return c
+            return v
+        if not f.cone[v] & self.amask:
+            return v
+        if v in self.memo:
+            return self.memo[v]
+        stack = [v]
+        while stack:
+            g = stack[-1]
+            if g in self.memo:
+                stack.pop()
+                continue
+            pending = [abs(l) for l in f.gates[g][1]
+                       if f.n < abs(l) and f.cone[abs(l)] & self.amask
+                       and abs(l) not in self.memo]
+            if pending:
+                stack.extend(pending)
+                continue
+            stack.pop()
+            c = self.lookup(g)
+            if c is None:
+                c = self.fold(g)
+                if isinstance(c, tuple):
+                    d = c
+                    c = self.deftab[self.atype].get(d)
+                    if c is None:
+                        raise Fail('no copy of gate %d under the assignment '
+                                   'has been declared' % g)
+            self.memo[g] = c
+        return self.memo[v]
+
+    def image(self, l):
+        c = self.image_var(abs(l))
+        if c is True or c is False:
+            return c if l > 0 else not c
+        return c if l > 0 else -c
+
+    def fold(self, g):
+        """The gate g under the current assignment: True, False, a literal
+        (the gate itself if no input changes), or a definition: (kind,
+        frozenset of literals)."""
+        kind, ins = self.f.gates[g]
+        absorbing = kind == 'or'
+        lits = set()
+        changed = False
+        for l in ins:
+            c = self.image(l)
+            if c is True or c is False:
+                if c is absorbing:
+                    return absorbing
+                changed = True
+                continue
+            if c != l:
+                changed = True
+            lits.add(c)
+        if not changed:
+            return g
+        if any(-l in lits for l in lits):
+            return absorbing
+        if not lits:
+            return not absorbing
+        if len(lits) == 1:
+            return next(iter(lits))
+        return (kind, frozenset(lits))
+
+    def instance(self, cid, t, premise, lits):
+        """i id t premise lits: the constraint premise under the current
+        assignment, reduced."""
+        self.check_new_id(cid)
+        C = self.check_lits(lits, t)
+        if self.alpha is None or self.atype != t:
+            raise Fail('id %d: no assignment for this type' % cid)
+        if premise not in self.cons:
+            raise Fail('id %d: premise %d does not exist (or was deleted)'
+                       % (cid, premise))
+        if self.cons[premise][0] != t:
+            raise Fail('id %d: premise %d has a different type'
+                       % (cid, premise))
+        # Clause: the literals the assignment makes false, and the images
+        # of the literals of the premise.  Term: dually.
+        vanishing = t == 'c'
+        if t == 'c':
+            R = {-v if val else v for v, val in self.alpha.items()}
+        else:
+            R = {v if val else -v for v, val in self.alpha.items()}
+        for l in self.cons[premise][1]:
+            c = self.image(l)
+            if c is True or c is False:
+                if c is vanishing:
+                    raise Fail('id %d: the assignment %s premise %d'
+                               % (cid, 'satisfies' if t == 'c'
+                                  else 'falsifies', premise))
+                continue
+            if -c in R:
+                raise Fail('id %d: the instance of premise %d is trivial'
+                           % (cid, premise))
+            R.add(c)
+        missing = sorted(self.reduce(R, t) - C)
+        if missing:
+            raise Fail('id %d: literals %s%s of the instance are not in '
+                       'the stated constraint'
+                       % (cid, missing[:8], ' ...' if len(missing) > 8 else ''))
+        self.cons[cid] = (t, frozenset(C))
+
+    def declared(self, v, base, lits):
+        """x v base lits after an assignment: v is the copy of base under
+        the part lits of the current assignment."""
+        f = self.f
+        t = self.atype
+        if v <= f.nvars or v in self.ext:
+            raise Fail('extension variable %d is already a variable' % v)
+        nu = {}
+        for l in lits:
+            u = abs(l)
+            if self.alpha.get(u) is not (l > 0) or u in nu:
+                raise Fail('extension variable %d: %d is not a literal of '
+                           'the assignment' % (v, l))
+            nu[u] = l > 0
+        primary = f.orig_existential if t == 'c' else f.orig_universal
+        secondary = f.orig_universal if t == 'c' else f.orig_existential
+        if 1 <= base <= f.n and primary(base):
+            pass
+        elif f.n < base <= f.nvars:
+            d = self.fold(base)
+            if not isinstance(d, tuple):
+                raise Fail('extension variable %d: gate %d under the '
+                           'assignment is not a gate of several inputs'
+                           % (v, base))
+            # No input of the copy may depend on a variable the copy is
+            # said not to depend on.
+            for l in d[1]:
+                b = abs(l)
+                if secondary(b):
+                    continue
+                for u in nu:
+                    if self.depends(b, u):
+                        raise Fail('extension variable %d: its input %d '
+                                   'depends on variable %d' % (v, l, u))
+            self.extdef[v] = d
+            self.deftab[t][d] = v
+            self.memo[base] = v
+        else:
+            raise Fail('extension variable %d: base %d is not a gate or a '
+                       'variable of the right quantifier' % (v, base))
+        dom = tuple(sorted(nu))
+        self.copies[t].setdefault(base, {}).setdefault(dom, {})[
+            tuple(nu[u] for u in dom)] = v
+        self.ext[v] = (base, frozenset(lits), base, frozenset(nu))
+        self.exttype[v] = t
+
     def extension(self, v, base, lits):
+        if self.alpha is not None:
+            return self.declared(v, base, lits)
+        self.plain_extension(v, base, lits)
+        self.exttype[v] = 'c'
+
+    def plain_extension(self, v, base, lits):
         """x v base lits: the new existential variable v is the copy of the
         existential variable or gate base under the assignment that makes
         the universal literals lits true."""
@@ -517,6 +782,14 @@ class Checker:
                 elif step[0] == 'x':
                     self.stats['x'] += 1
                     self.extension(*step[1:])
+                elif step[0] == 'e':
+                    self.stats['e'] += 1
+                    self.assignment(step[1])
+                elif step[0] == 'i':
+                    self.stats['i'] += 1
+                    self.instance(*step[1:])
+                    if not step[4]:
+                        return 'TRUE' if step[2] == 't' else 'FALSE'
                 else:
                     self.stats['d'] += 1
                     self.delete(step[1])

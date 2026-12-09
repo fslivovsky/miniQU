@@ -74,6 +74,21 @@ void Proof::add_extension (Var v, Var base, std::span<const Lit> ls) {
     tracer->add_extension (number, base_number, lits);
 }
 
+void Proof::add_assignment (std::span<const Lit> ls) {
+  translate (ls);
+  for (const auto &tracer : tracers)
+    tracer->add_assignment (lits);
+}
+
+void Proof::add_instance (uint64_t id, Kind kind, uint64_t premise,
+                          std::span<const Lit> ls) {
+  translate (ls);
+  if (lits.empty ())
+    empty_id = id;
+  for (const auto &tracer : tracers)
+    tracer->add_instance (id, kind, premise, lits);
+}
+
 void Proof::delete_constraint (const Constraint &c) {
   delete_constraint (c.id (), c.kind (), c.lits ());
 }

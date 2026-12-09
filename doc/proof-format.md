@@ -162,6 +162,75 @@ they are true already, that is the value of `b`, so both clauses hold; and
 the value of `v` does not change when a variable of the literals changes, or
 one that `b` does not depend on.
 
+### Instantiation
+
+    e <lit> ... <lit> 0
+
+sets the current assignment: the one that makes the literals true. The
+literals are over variables of the file, all universal or all existential,
+one per variable, at least one. It stays the current assignment until the
+next such step. With an assignment of universal variables the steps below
+are about clauses and the copies are existential variables; with an
+assignment of existential variables they are about terms and the copies are
+universal variables that occur only in terms. miniQU writes these steps for
+lazy expansion (`--expand`, and `--expanddual` for terms) unless
+`--expandproof=0` asks for the derivations by resolution described above.
+
+**Images.** Under the current assignment every variable and gate has an
+image, a constant or a literal:
+
+- an assigned variable: its value;
+- another variable: the copy declared for it under a part of the current
+  assignment (see below), if there is one, else itself;
+- a gate none of whose inputs has another image than itself: itself;
+- a gate with a copy declared under a part of the current assignment: that
+  copy (if the copy is still the variable of its definition, see below);
+- any other gate: take the images of its inputs; a false input of an `and`
+  gate makes it false, true inputs are dropped, two complementary inputs
+  make it false, no input left makes it true, one input left is the image;
+  dually for `or`. Otherwise the kind of the gate and the set of the
+  remaining literals are a *definition*, and the image is the extension
+  variable with that definition. It is an error if there is none.
+
+The image of a negative literal is the negated image.
+
+**Copies.** After an assignment step,
+
+    x <var> <base> <lit> ... <lit> 0
+
+declares `<var>` as the copy of `<base>` under the listed literals, which
+must be literals of the current assignment. `<base>` is a variable of the
+file of the other quantifier than the assigned ones, or a gate. For a gate,
+its inputs' images must leave a definition as above, which becomes the
+definition of `<var>`; an extension variable declared later with the same
+definition replaces it as the variable of that definition. No literal of the
+definition may depend on a variable of the listed literals. `<var>` depends
+on what `<base>` depends on except the variables of the literals, as for
+the extension steps above, and it has the same two clauses (terms: the
+negations of those clauses). In addition, original steps with `<var>` as
+the gate may give the clauses of its definition, as for a gate of the file
+(terms: their negations).
+
+**Instances.**
+
+    i <id> <c|t> <premise> <lit> ... <lit> 0
+
+For a clause: take the literals that the current assignment makes false,
+one per assigned variable, and the images of the literals of the premise.
+It is an error if an image is true. False images are dropped. The result is
+reduced, and all its literals must be among the literals of the step. For a
+term: the literals the assignment makes true and the images; an error if an
+image is false; true images are dropped.
+
+Why this is sound: by induction over the circuit, in every play in which
+the assignment holds each gate has the value of its image. For a declared
+copy that is its two clauses; for a gate computed from its inputs it is
+propositional; and a variable with a definition equals that definition in
+every play, because it equals it where the assignment of its declaration
+holds and neither side depends on the variables of that assignment. So the
+clause before reduction follows from the premise and the definitions, and
+reduction is the ordinary rule. Terms are the dual.
+
 ### Deletion
 
     d <id> ... <id> 0
@@ -180,16 +249,18 @@ and
     <id> <c|t> <lits> 0 <ids> 0      is   'a' <id> <type> <lits> 0 <ids> 0
     d <ids> 0                        is   'd' <ids> 0
     x <var> <base> <lits> 0          is   'x' <var> <base> <lits> 0
+    e <lits> 0                       is   'e' <lits> 0
+    i <id> <c|t> <premise> <lits> 0  is   'i' <id> <type> <premise> <lits> 0
 
-with `'o'`, `'a'`, `'d'`, `'x'` single bytes and `<type>` the number `0` for a clause
+with `'o'`, `'a'`, `'d'`, `'x'`, `'e'`, `'i'` single bytes and `<type>` the number `0` for a clause
 and `1` for a term.
 
 ## Tools
 
 - `tests/qlrup_check.py FORMULA.qcir PROOF` is a simple reference checker.
 - [qu-check](https://github.com/fslivovsky/qu-check) is a checker written and
-  verified in Lean. It does not know extension steps yet.
-- `tools/qlrup-trim.cc` (no extension steps yet either) removes the steps that are not needed to derive the
+  verified in Lean. It does not know extension and instantiation steps yet.
+- `tools/qlrup-trim.cc` (no extension or instantiation steps yet either) removes the steps that are not needed to derive the
   final empty constraint, and adds deletion steps after the last use of each
   constraint (`qlrup-trim [--binary|--text] [--renumber] INPUT OUTPUT`).
 

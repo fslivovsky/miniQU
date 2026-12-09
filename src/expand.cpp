@@ -45,9 +45,13 @@
 // ones among them that are not assigned.
 //
 // Restrictions of this version: mode 0 with cones, no internal checker
-// and no proof with 'expandmode' 1 (for the proof steps see the end of
-// this file).  Elimination stays on: a gate variable it removed is given
-// its definition back when a copy refers to it ('restore_gate').
+// and no proof with 'expandmode' 1.  A proof has instantiation steps
+// ('Expander::instances', doc/proof-format.md): the assignment, the new
+// copies ('declare_copy'), whose clauses are axioms, and the output under
+// the assignment.  With '--expandproof=0' and for the other modes
+// everything is derived by resolution instead (the end of this file).
+// Elimination stays on: a gate variable it removed is given its definition
+// back when a copy refers to it ('restore_gate').
 
 #include "internal.hpp"
 #include "proof.hpp"
@@ -64,7 +68,8 @@ namespace miniqu {
 // variables, which ends in the unit cube of the copied output.  The same
 // code does it with the two expanders swapped: it works with the clauses
 // of the negated formula, and what it adds is negated into a cube
-// ('expanding_dual').  Always as 'expandmode' 0; no proof.
+// ('expanding_dual').  Always as 'expandmode' 0; proofs by instantiation
+// steps only.
 void Internal::swap_expanders () {
   std::swap (expander, dual_expander);
   expanding_dual = !expanding_dual;
@@ -88,8 +93,6 @@ void Internal::init_expand () {
   if (opts.expand)
     init_expander ();
   if (opts.expanddual) {
-    if (proof && !dual_expander.universals.empty ())
-      fatal ("Proofs are not available with --expanddual.");
     swap_expanders ();
     init_expander ();
     swap_expanders ();
@@ -102,8 +105,10 @@ void Internal::init_expander () {
     return;
   if (opts.mode != 0 || !prefix.has_cones ())
     return;
-  if (proof && opts.expandmode == 1)
+  if (proof && opts.expandmode == 1 && !expanding_dual)
     fatal ("Proofs are not available with --expandmode=1.");
+  if (proof && expanding_dual && !opts.expandproof)
+    fatal ("Proofs with --expanddual need --expandproof.");
   const Var vars = prefix.size ();
   e.original_vars = vars;
   e.gate_of.assign (vars, 0);
@@ -171,6 +176,8 @@ void Internal::init_expander () {
       !expanding_dual && (opts.expandmode == 2 || opts.expandmode == 3 ||
                           opts.expandmode == 5);
   e.interval = opts.expandint;
+  e.instances =
+      proof && opts.expandproof && (expanding_dual || opts.expandmode == 0);
   e.ready = true;
   VERBOSE (1,
            "expansion of %zu %s variables, %zu of %zu gates "
@@ -370,9 +377,9 @@ bool Internal::expanding () const {
 
 // A clause of at least two literals over existing variables, at the root.
 void Internal::add_expansion_clause (std::vector<Lit> &lits,
-                                     uint64_t premise) {
+                                     uint64_t premise, Var axiom) {
   assert (lits.size () > 1);
-  assert (!proof || premise);
+  assert (!proof || premise || axiom != no_var);
   for (const Lit l : lits)
     if (ftab[var (l)].eliminated)
       restore_gate (var (l));
@@ -382,8 +389,10 @@ void Internal::add_expansion_clause (std::vector<Lit> &lits,
       l = ~l;
   order_root_watches (kind, lits);
   const uint64_t id = next_id++;
-  if (proof)
-    proof->add_derived (id, Kind::Clause, lits, {&premise, 1});
+  if (proof && !premise)
+    proof->add_original (id, kind, prefix.vars[axiom].proof, lits);
+  else if (proof)
+    proof->add_derived (id, kind, lits, {&premise, 1});
   const Ref ref = new_constraint (id, kind, lits, false, 0);
   rewind_root_propagation (ref);
   stats.expandclauses++;
@@ -415,12 +424,10 @@ void Internal::restore_gate (Var v) {
     const uint64_t definition =
         w < e.original_vars ? 0 : e.definition[w - e.original_vars];
     const Lit out = mk_lit (w);
+    // A clause of the definition is an axiom of the gate or copy, or
+    // follows from the one the proof keeps ('Expander::definition').
     const auto add = [&] (uint32_t index) {
-      uint64_t premise = 0;
-      if (proof)
-        premise =
-            definition ? definition + index : expansion_axiom (w, clause);
-      add_expansion_clause (clause, premise);
+      add_expansion_clause (clause, definition ? definition + index : 0, w);
     };
     for (uint32_t i = 0; i < gate.size; i++) {
       const Lit l = e.inputs[gate.offset + i];
@@ -579,14 +586,34 @@ void Internal::add_copy_clauses (Var v, uint64_t definition) {
   for (uint32_t i = 0; i < gate.size; i++) {
     const Lit l = e.inputs[gate.offset + i];
     clause = {gate.conjunction ? ~out : out, gate.conjunction ? l : ~l};
-    add_expansion_clause (clause, definition ? definition + i : 0);
+    add_expansion_clause (clause, definition ? definition + i : 0, v);
   }
   clause = {gate.conjunction ? out : ~out};
   for (uint32_t i = 0; i < gate.size; i++) {
     const Lit l = e.inputs[gate.offset + i];
     clause.push_back (gate.conjunction ? ~l : l);
   }
-  add_expansion_clause (clause, definition ? definition + gate.size : 0);
+  add_expansion_clause (clause, definition ? definition + gate.size : 0, v);
+}
+
+// With instantiation steps: the new copy 'v' of 'gate' is declared, with
+// the assigned variables the gate depends on, and the clauses of its
+// definition are axioms of it (the checker computes the definition).
+void Internal::declare_copy (Var gate, Var v,
+                             const std::string &assignment) {
+  Expander &e = expander;
+  const Dependencies d = prefix.cones[gate];
+  std::vector<Lit> nu;
+  for (size_t i = 0; i < e.universals.size (); i++) {
+    const Var u = e.universals[i];
+    if (assignment[i] == 2)
+      continue;
+    if (u < d.bound ||
+        std::find (d.extra.begin (), d.extra.end (), u) != d.extra.end ())
+      nu.push_back (mk_lit (u, assignment[i] == 0));
+  }
+  proof->add_extension (v, gate, nu);
+  add_copy_clauses (v, 0);
 }
 
 // The existential input (or copy of one) of the literal 'l' under an
@@ -749,6 +776,14 @@ Ref Internal::expand () {
     e.assignments.push_back (assignment);
     e.used.push_back (0);
     e.dropped.push_back (0);
+    if (proof && e.instances) {
+      std::vector<Lit> &lits = e.clause;
+      lits.clear ();
+      for (size_t i = 0; i < assignment.size (); i++)
+        if (assignment[i] != 2)
+          lits.push_back (mk_lit (e.universals[i], assignment[i] == 0));
+      proof->add_assignment (lits);
+    }
     // The value of a literal under the assignment: a constant for an
     // assigned universal variable, the copy for a gate that depends on
     // one, and otherwise the literal itself.
@@ -805,7 +840,10 @@ Ref Internal::expand () {
       }
       e.value[g] = expansion_gate (gate.conjunction, e.scratch);
       e.base = no_var;
-      if (proof)
+      if (proof && e.instances) {
+        if (e.fresh)
+          declare_copy (gate.out, var (Lit{e.value[g] - 2}), assignment);
+      } else if (proof)
         prove_copy (g, assignment, e.value[g], e.fresh);
     }
     const uint32_t out = code (e.output);
@@ -814,7 +852,9 @@ Ref Internal::expand () {
     // With a proof: the output clause and what the output is under the
     // assignment give the clause of its copy, and reduction removes the
     // literals of the assignment.
-    if (proof) {
+    if (proof && e.instances)
+      premises = {expansion_axiom (no_var, {&e.output, 1})};
+    else if (proof) {
       const Expander::Equivalence q =
           prove_input (e.output, out, assignment);
       premises = {expansion_axiom (no_var, {&e.output, 1})};
@@ -823,7 +863,9 @@ Ref Internal::expand () {
     }
     const auto empty = [&] {
       const uint64_t id = next_id++;
-      if (proof)
+      if (proof && e.instances)
+        proof->add_instance (id, kind, premises[0], {});
+      else if (proof)
         proof->add_derived (id, Kind::Clause, {}, premises);
       found_empty (kind);
     };
@@ -848,9 +890,12 @@ Ref Internal::expand () {
     if (ftab[var (unit)].eliminated)
       restore_gate (var (unit));
     const uint64_t id = next_id++;
-    if (proof)
+    const Lit stored = forced (kind, unit);
+    if (proof && e.instances)
+      proof->add_instance (id, kind, premises[0], {&stored, 1});
+    else if (proof)
       proof->add_derived (id, Kind::Clause, {&unit, 1}, premises);
-    simplifier.units.push_back ({id, kind, forced (kind, unit)});
+    simplifier.units.push_back ({id, kind, stored});
   };
   for (const std::string &assignment : e.pending) {
     if (status != Status::Unknown || terminated)
@@ -864,7 +909,7 @@ Ref Internal::expand () {
     // for the derivations.
     if (proof) {
       for (const uint64_t id : e.temporary)
-        proof->delete_constraint (id, Kind::Clause, {});
+        proof->delete_constraint (id, kind, {});
       e.temporary.clear ();
       e.support.clear ();
       e.input_equivalence.clear ();
@@ -1224,7 +1269,14 @@ uint64_t Internal::expansion_step (std::span<const Lit> lits,
 // is 'no_var'.
 uint64_t Internal::expansion_axiom (Var gate, std::span<const Lit> lits) {
   const uint64_t id = next_id++;
-  proof->add_original (id, Kind::Clause,
+  // The cube side works with the clauses of the negated formula.
+  std::vector<Lit> negated;
+  if (expanding_dual) {
+    for (const Lit l : lits)
+      negated.push_back (~l);
+    lits = negated;
+  }
+  proof->add_original (id, expanding_dual ? Kind::Cube : Kind::Clause,
                        gate == no_var ? 0 : prefix.vars[gate].proof, lits);
   expander.temporary.push_back (id);
   return id;

@@ -150,6 +150,9 @@ struct Expander {
   std::vector<uint64_t> definition;
   std::vector<uint32_t> codes; // of the inputs of the gate being copied
   bool fresh = false;          // 'expansion_gate' made a new variable
+  // The proof has instantiation steps ('--expandproof'): the checker
+  // computes the copies itself, and only new variables are declared.
+  bool instances = false;
 };
 
 } // namespace miniqu

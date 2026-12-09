@@ -103,6 +103,24 @@ void QlrupTracer::add_extension (int var, int base,
     file->put_byte ('\n');
 }
 
+void QlrupTracer::add_assignment (std::span<const int> lits) {
+  file->put (binary ? "e" : "e ");
+  literals (lits);
+  if (!binary)
+    file->put_byte ('\n');
+}
+
+void QlrupTracer::add_instance (uint64_t id, Kind k, uint64_t premise,
+                                std::span<const int> lits) {
+  file->put (binary ? "i" : "i ");
+  number (id);
+  kind (k);
+  number (premise);
+  literals (lits);
+  if (!binary)
+    file->put_byte ('\n');
+}
+
 void QlrupTracer::add_model_cube (uint64_t, std::span<const int>) {
   fatal ("Proof logging does not support terms obtained from satisfying "
          "assignments.");
