@@ -136,7 +136,7 @@ namespace miniqu {
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
   OPTION (expand, 1, 0, 1, \
           "lazy expansion of universal variables (QCIR input, mode 0 " \
-          "with conedeps; off with a proof or check unless given)") \
+          "with conedeps; off with check unless given)") \
   OPTION (expanddual, 1, 0, 1, \
           "lazy expansion of existential variables on the cube side: " \
           "at a cube conflict the negated circuit is copied under the " \

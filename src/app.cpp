@@ -163,13 +163,13 @@ bool App::cones () const {
 }
 
 // Which sides are expanded ('--expand': 1, '--expanddual': 2).  Both are
-// on by default.  A proof with expansion has extension steps that only
-// tests/qlrup_check.py reads, and the
-// internal checker cannot follow either: with '--proof' or '--check' a
-// side is expanded only if its option is given.
+// on by default.  The internal checker cannot follow expansion: with
+// '--check' a side is expanded only if its option is given.  (A proof has
+// steps for it, doc/proof-format.md, which tests/qlrup_check.py and
+// qu-check read.)
 int App::expansion () const {
   int sides = opts.expand | (opts.expanddual << 1);
-  if (!proof_path && !opts.check)
+  if (!opts.check)
     return sides;
   for (const int side : {1, 2}) {
     bool asked = false;
