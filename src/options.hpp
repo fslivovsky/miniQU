@@ -165,6 +165,9 @@ namespace miniqu {
   OPTION (expanddecide, 1, 0, 1, \
           "copies of existential input variables are decision " \
           "variables (0: they are only assigned by propagation)") \
+  OPTION (expandlink, 0, 0, 1, \
+          "clauses that give a copy of an input variable the value of " \
+          "the input when the assignment it was made under holds") \
   OPTION (expandphase, 0, 0, 1, \
           "a copy of an input variable starts with the saved phase of " \
           "the input (0: false, as every new variable)") \

@@ -293,6 +293,7 @@ struct Internal {
   void note_counterexample (Ref conflict);
   void note_assignment ();
   void note_conjuncts (Ref conflict);
+  void link_copy (Var input, Var copy, uint32_t restriction);
   void note_blocked_clause (int pivot_level);
   [[nodiscard]] Ref expand_clauses ();
   uint32_t fanin_copy (Lit);

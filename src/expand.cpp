@@ -102,6 +102,8 @@ void Internal::init_expander () {
     return;
   if (opts.mode != 0 || !prefix.has_cones ())
     return;
+  if (proof && opts.expandlink)
+    fatal ("Proofs are not available with --expandlink.");
   if (proof && opts.expandmode && !expanding_dual)
     fatal ("Proofs of --expand are only available with --expandmode=0.");
   const Var vars = prefix.size ();
@@ -796,7 +798,63 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
   e.var_dependent.push_back (dependent);
   e.gate_of.push_back (0);
   e.universal_of.push_back (-1);
+  if (opts.expandlink && !e.classes)
+    link_copy (input, c, id);
   return 2 + mk_lit (c, sign (l)).x;
+}
+
+// '--expandlink'.  The copy 'c' of the input 'y' under the assignment
+// sigma of the variables left of it has the value of 'y' in every play in
+// which sigma holds: (-sigma, -y, c) and (-sigma, y, -c).  Without them
+// the search may give 'y' another value than its copy has in such a play.
+// sigma can be long and many copies are made under the same one, so it is
+// a gate of its own, s = and (sigma), and the clauses are (-s, -y, c) and
+// (-s, y, -c).  's' depends on the variables of sigma.
+void Internal::link_copy (Var y, Var c, uint32_t id) {
+  Expander &e = expander;
+  Var s = e.restrictions[id].selector;
+  if (s != no_var && e.forgotten[s - e.original_vars])
+    s = no_var;
+  std::vector<Lit> clause;
+  if (s == no_var) {
+    const std::string assignment = e.restrictions[id].assignment;
+    std::vector<Var> vars;
+    std::vector<Lit> sigma;
+    for (size_t i = 0; i < assignment.size (); i++)
+      if (assignment[i] != 2) {
+        vars.push_back (e.universals[i]);
+        sigma.push_back (mk_lit (e.universals[i], assignment[i] == 0));
+      }
+    s = add_var (expanding_dual ? Quant::Forall : Quant::Exists, false,
+                 static_cast<int> (prefix.size ()) + 1);
+    pad_other_expander ();
+    e.made++;
+    ftab[s].frozen = true;
+    prefix.set_dependencies (s, 0, vars);
+    size_watches ();
+    stats.expandvars++;
+    e.creator.push_back (e.current);
+    e.forgotten.push_back (0);
+    e.live++;
+    e.origin.emplace_back ();
+    e.var_dependent.push_back (1);
+    e.gate_of.push_back (0);
+    e.universal_of.push_back (-1);
+    for (const Lit t : sigma) {
+      clause = {mk_lit (s, true), t};
+      add_expansion_clause (clause);
+    }
+    clause = {mk_lit (s)};
+    for (const Lit t : sigma)
+      clause.push_back (~t);
+    add_expansion_clause (clause);
+    e.restrictions[id].selector = s;
+  }
+  clause = {mk_lit (s, true), mk_lit (y, true), mk_lit (c)};
+  add_expansion_clause (clause);
+  clause = {mk_lit (s, true), mk_lit (y), mk_lit (c, true)};
+  add_expansion_clause (clause);
+  stats.expandlinks++;
 }
 
 // Adds the copies of the circuit under the waiting assignments; returns a

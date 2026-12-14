@@ -98,6 +98,7 @@ struct Expander {
     std::vector<Var> extra;
     bool dependent = false;
     uint32_t exclusion = 0; // 'classes': the assigned variables as a set
+    Var selector = no_var;  // '--expandlink': the gate and (assignment)
   };
   std::vector<Restriction> restrictions;
   std::unordered_map<std::string, uint32_t> restriction_ids;
