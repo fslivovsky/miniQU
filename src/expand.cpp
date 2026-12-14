@@ -810,50 +810,85 @@ uint32_t Internal::expansion_input (Lit l, const uint8_t *assignment) {
 // sigma can be long and many copies are made under the same one, so it is
 // a gate of its own, s = and (sigma), and the clauses are (-s, -y, c) and
 // (-s, y, -c).  's' depends on the variables of sigma.
+// The gate s = and (sigma) for an assignment sigma (a byte per variable;
+// 2: not assigned), which depends on the variables of sigma.
+Var Internal::expansion_selector (const std::string &assignment) {
+  Expander &e = expander;
+  std::vector<Var> vars;
+  std::vector<Lit> sigma;
+  for (size_t i = 0; i < assignment.size (); i++)
+    if (assignment[i] != 2) {
+      vars.push_back (e.universals[i]);
+      sigma.push_back (mk_lit (e.universals[i], assignment[i] == 0));
+    }
+  const Var s = add_var (expanding_dual ? Quant::Forall : Quant::Exists,
+                         false, static_cast<int> (prefix.size ()) + 1);
+  pad_other_expander ();
+  e.made++;
+  ftab[s].frozen = true;
+  prefix.set_dependencies (s, 0, vars);
+  size_watches ();
+  stats.expandvars++;
+  e.creator.push_back (e.current);
+  e.forgotten.push_back (0);
+  e.live++;
+  e.origin.emplace_back ();
+  e.var_dependent.push_back (1);
+  e.gate_of.push_back (0);
+  e.universal_of.push_back (-1);
+  std::vector<Lit> clause;
+  for (const Lit t : sigma) {
+    clause = {mk_lit (s, true), t};
+    add_expansion_clause (clause);
+  }
+  clause = {mk_lit (s)};
+  for (const Lit t : sigma)
+    clause.push_back (~t);
+  add_expansion_clause (clause);
+  return s;
+}
+
 void Internal::link_copy (Var y, Var c, uint32_t id) {
   Expander &e = expander;
   Var s = e.restrictions[id].selector;
   if (s != no_var && e.forgotten[s - e.original_vars])
     s = no_var;
-  std::vector<Lit> clause;
   if (s == no_var) {
     const std::string assignment = e.restrictions[id].assignment;
-    std::vector<Var> vars;
-    std::vector<Lit> sigma;
-    for (size_t i = 0; i < assignment.size (); i++)
-      if (assignment[i] != 2) {
-        vars.push_back (e.universals[i]);
-        sigma.push_back (mk_lit (e.universals[i], assignment[i] == 0));
-      }
-    s = add_var (expanding_dual ? Quant::Forall : Quant::Exists, false,
-                 static_cast<int> (prefix.size ()) + 1);
-    pad_other_expander ();
-    e.made++;
-    ftab[s].frozen = true;
-    prefix.set_dependencies (s, 0, vars);
-    size_watches ();
-    stats.expandvars++;
-    e.creator.push_back (e.current);
-    e.forgotten.push_back (0);
-    e.live++;
-    e.origin.emplace_back ();
-    e.var_dependent.push_back (1);
-    e.gate_of.push_back (0);
-    e.universal_of.push_back (-1);
-    for (const Lit t : sigma) {
-      clause = {mk_lit (s, true), t};
-      add_expansion_clause (clause);
-    }
-    clause = {mk_lit (s)};
-    for (const Lit t : sigma)
-      clause.push_back (~t);
-    add_expansion_clause (clause);
+    s = expansion_selector (assignment);
     e.restrictions[id].selector = s;
   }
-  clause = {mk_lit (s, true), mk_lit (y, true), mk_lit (c)};
+  std::vector<Lit> clause = {mk_lit (s, true), mk_lit (y, true),
+                             mk_lit (c)};
   add_expansion_clause (clause);
   clause = {mk_lit (s, true), mk_lit (y), mk_lit (c, true)};
   add_expansion_clause (clause);
+  stats.expandlinks++;
+}
+
+// '--expandlink' 2 and 3: the gate 'g' has the code 'code' under the
+// assignment being expanded, whose gate is 's' (made here if 'no_var'):
+// (-s, -g, code) and (-s, g, -code), one of them if the code is a
+// constant.  Not for a gate that elimination has removed.
+void Internal::link_gate (Var &s, const std::string &assignment, Var g,
+                          uint32_t code) {
+  if (ftab[g].eliminated || code == 2 + mk_lit (g).x)
+    return;
+  if (code >= 2 && ftab[var (Lit{code - 2})].eliminated)
+    return;
+  if (s == no_var)
+    s = expansion_selector (assignment);
+  std::vector<Lit> clause;
+  if (code < 2) {
+    clause = {mk_lit (s, true), mk_lit (g, code == 0)};
+    add_expansion_clause (clause);
+  } else {
+    const Lit c{code - 2};
+    clause = {mk_lit (s, true), mk_lit (g, true), c};
+    add_expansion_clause (clause);
+    clause = {mk_lit (s, true), mk_lit (g), ~c};
+    add_expansion_clause (clause);
+  }
   stats.expandlinks++;
 }
 
@@ -900,6 +935,7 @@ Ref Internal::expand () {
     }
     e.current = static_cast<uint32_t> (e.assignments.size ());
     e.assignments.push_back (assignment);
+    Var selector = no_var; // of this assignment ('--expandlink')
     e.used.push_back (0);
     e.dropped.push_back (0);
     if (proof) {
@@ -966,10 +1002,18 @@ Ref Internal::expand () {
       e.base = no_var;
       if (proof && e.fresh)
         declare_copy (gate.out, var (Lit{e.value[g] - 2}), assignment);
+      if (!e.classes &&
+          (opts.expandlink == 3 || (opts.expandlink == 2 && e.fresh)))
+        link_gate (selector, assignment, gate.out, e.value[g]);
     }
     const uint32_t out = code (e.output);
     if (out == 1 || out == 2 + e.output.x)
       return; // holds anyway, or does not depend on the assignment
+    // The output and its copy, unless the output is a variable.
+    if (opts.expandlink >= 2 && !e.classes && out >= 2 &&
+        e.gate_of[var (e.output)])
+      link_gate (selector, assignment, var (e.output),
+                 sign (e.output) ? out ^ 1 : out);
     // With a proof: the clause of the output, whose instance under the
     // assignment is what is added.
     if (proof)

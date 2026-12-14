@@ -294,6 +294,9 @@ struct Internal {
   void note_assignment ();
   void note_conjuncts (Ref conflict);
   void link_copy (Var input, Var copy, uint32_t restriction);
+  Var expansion_selector (const std::string &assignment);
+  void link_gate (Var &selector, const std::string &assignment, Var gate,
+                  uint32_t code);
   void note_blocked_clause (int pivot_level);
   [[nodiscard]] Ref expand_clauses ();
   uint32_t fanin_copy (Lit);
