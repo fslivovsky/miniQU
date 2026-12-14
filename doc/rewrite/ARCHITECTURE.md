@@ -1373,8 +1373,8 @@ for elimination:
 
 Failed literal probing and equivalent literal substitution
 (`INPROCESSING-NOTE.md`; `probe.cpp`, `decompose.cpp`, whose head comments
-carry the soundness arguments) are built as two more root rounds, both off
-by default:
+carry the soundness arguments) are built as two more root rounds; probing
+is on by default (with `probepre`), decompose off:
 
 - Probing (`--probe`), per kind. Probes are the roots of the binary
   implication graph of the kind (a literal in a binary constraint whose
@@ -1411,8 +1411,8 @@ by default:
   bound as for vivification. With `--probeint=1` on small instances probing
   costs a multiple of the search (measured: 40M probe propagations against
   0.4M search propagations), so stress settings are slow by design.
-- Options: `probe` (0), `probeclause` (1), `probecube` (1), `probepre`
-  (0), `probeint` (2000), `probeticks` (10000000), `probehbr` (1),
+- Options: `probe` (1), `probeclause` (1), `probecube` (1), `probepre`
+  (1), `probeint` (2000), `probeticks` (10000000), `probehbr` (1),
   `decompose` (0), `decomposeclause` (1), `decomposecube` (1),
   `decomposepre` (1), `decomposeint` (2000). Counters: `proberounds`,
   `probeprops`, `probeunits`, `probeskipped`, `probesubsumed`, per kind
@@ -1442,7 +1442,7 @@ by default:
   on `u`, a member with its negation: the reduced steps of the tree from
   `u` give the empty constraint) or `u` replaces its members. Counter
   `substitutedouter` per kind.
-- Subsumption and strengthening (`--subsume`, off by default;
+- Subsumption and strengthening (`--subsume`, on by default;
   `subsume.cpp`, ROADMAP M3.1), per kind, both input formats, modes 0 and
   1; a root round between decompose and elimination. Constraints without
   assigned literals are visited by size and compared with the smaller ones
@@ -1454,7 +1454,7 @@ by default:
   variables of added and shortened constraints are flagged per kind
   (`Flags::subsume`), and a round compares only constraints with two
   flagged variables; a complete round clears the flags.
-  Options `subsume` (0), `subsumeclause`, `subsumecube`, `subsumepre` (1),
+  Options `subsume` (1), `subsumeclause`, `subsumecube`, `subsumepre` (1),
   `subsumeint` (2000), `subsumeticks` (20000000), `subsumeocclim` (100),
   `subsumesize` (1000). Counters `subsumerounds`, `subsumechecked`,
   `subsumed` and `strengthened` per kind, `strengthenedlits`,

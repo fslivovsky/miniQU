@@ -134,11 +134,11 @@ namespace miniqu {
           "do not retry constraints that vivification left unchanged") \
   OPTION (vivifytier, 2, 1, 3, \
           "vivify learnt constraints of tier 1, up to tier 2, or all") \
-  OPTION (probe, 0, 0, 1, \
+  OPTION (probe, 1, 0, 1, \
           "failed literal probing in inprocessing rounds (modes 0 and 1)") \
   OPTION (probeclause, 1, 0, 1, "probe on the clauses, with probe") \
   OPTION (probecube, 1, 0, 1, "probe on the cubes, with probe") \
-  OPTION (probepre, 0, 0, 1, "probe before the search, with probe") \
+  OPTION (probepre, 1, 0, 1, "probe before the search, with probe") \
   OPTION (probeint, 2000, 1, 1000000000, \
           "conflicts between probing rounds (growing arithmetically)") \
   OPTION (probeticks, 10000000, 0, 1000000000, \
@@ -163,7 +163,7 @@ namespace miniqu {
           "conflicts between rounds of decompose (growing " \
           "arithmetically); a round also follows every probing round " \
           "that learnt a hyper binary resolvent") \
-  OPTION (subsume, 0, 0, 1, \
+  OPTION (subsume, 1, 0, 1, \
           "subsumption and strengthening in inprocessing rounds (modes " \
           "0 and 1)") \
   OPTION (subsumeclause, 1, 0, 1, "on the clauses, with subsume") \

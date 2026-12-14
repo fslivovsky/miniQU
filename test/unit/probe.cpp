@@ -256,6 +256,7 @@ static void test_schedule () {
   Fixture f ("ee");
   f.add (Clause, {1, 2});
   f.internal.opts.probeint = 5;
+  f.internal.opts.probepre = 0;
   f.internal.init_probe ();
   CHECK (!f.internal.probing ());
   f.internal.stats.conflicts = 5;

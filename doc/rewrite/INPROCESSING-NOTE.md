@@ -195,3 +195,20 @@ configuration (found by the r18 run). The header is as before now; what
 is new since the last complete round is recorded per variable and kind
 (`Flags::subsume`), and a candidate is compared when at least two of its
 variables are flagged. Fuzzed again: 1700 verdict runs, 180 proofs.
+
+## Status (r18, defaults)
+
+r18 (`71f7ab9` / `1e6eb38`, 376 QCIR, 900 s, seed 0): default 265,
+`--subsume` 266, `--decompose` 269 (without `decomposeouter` 266),
+`--probe --probepre --subsume` 271 (best PAR2), the same with
+`--decompose` 272; without expansion 224, with `--subsume` 225 (12% fewer
+conflicts and less time), with `--decompose` 229. `--subsumeint=200`
+costs about 20% time for nothing. Subsumption is 1.9% of the CPU time, up
+to 36% on single jctc and hadw instances with expansion. jctc8-pass timed
+out with all three on at seed 0 and takes 1-3 s at seeds 1-3 (default: 91
+s at seed 0, 1-9 s otherwise): the spread between the configurations is
+within what one seed can produce.
+
+Since then `probe`, `probepre` and `subsume` are on by default;
+`decompose` stays off (one more instance at a worse PAR2, measured once).
+Not measured: QDIMACS input, more than one seed.

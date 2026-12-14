@@ -23,14 +23,16 @@ inline std::vector<miniqu::Lit> lits (std::initializer_list<int> dimacs) {
 }
 
 // The solver without what is on by default (dependency learning,
-// minimisation, elimination, vivification): tests of the basic algorithms
-// state their expectations for this configuration.  Call it before the
-// first variable is declared.
+// minimisation, elimination, vivification, probing, subsumption): tests of
+// the basic algorithms state their expectations for this configuration.
+// Call it before the first variable is declared.
 inline void plain (miniqu::Internal &internal) {
   internal.opts.dl = 0;
   internal.opts.ccminmode = 0;
   internal.opts.elim = 0;
   internal.opts.vivify = 0;
+  internal.opts.probe = 0;
+  internal.opts.subsume = 0;
   internal.opts.depreset = 20;
   internal.opts.depresetmax = 0;
 }

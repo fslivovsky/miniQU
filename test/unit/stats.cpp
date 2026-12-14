@@ -73,6 +73,7 @@ int main () {
   for (int level : {0, 3}) {
     Internal internal;
     internal.opts.profile = level;
+    internal.opts.probe = internal.opts.subsume = 0;
     declare (internal, "ae");
     add (internal, Kind::Clause, {1, 2});
     add (internal, Kind::Clause, {1, -2});
