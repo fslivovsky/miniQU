@@ -105,9 +105,16 @@ void Internal::search () {
   // one), and a time limit has to end the search then too.  Every
   // iteration leaves a consistent state.
   while (status == Status::Unknown && !terminated) {
-    if (const Ref conflict = propagate (); conflict != Ref::none)
+    if (const Ref conflict = propagate (); conflict != Ref::none) {
+      if (opts.expandfly)
+        backtrack_to_conflict (conflict);
       analyze (conflict);
-    else if (restarting ()) {
+    } else if (late_dirty) {
+      if (const Ref late = assert_late_units (); late != Ref::none) {
+        backtrack_to_conflict (late);
+        analyze (late);
+      }
+    } else if (restarting ()) {
       restart ();
       if (resetting_dependencies ())
         reset_dependencies ();
@@ -117,8 +124,10 @@ void Internal::search () {
           root_conflict != Ref::none)
         analyze (root_conflict);
     } else if (expanding ()) {
-      // At the root, like the rounds below (expand.cpp).
-      if (decision_level ())
+      // At the root, like the rounds below (expand.cpp), unless the
+      // copies of a fact are added where the search is ('--expandfly').
+      if (decision_level () && !(opts.expandfly && opts.expandmode == 6 &&
+                                 dual_expander.pending.empty ()))
         backtrack (0);
       else if (const Ref root_conflict =
                    (opts.expandmode == 1 || opts.expandmode == 6) &&

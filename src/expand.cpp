@@ -207,6 +207,51 @@ void Internal::note_counterexample (Ref conflict) {
     note_conjuncts (conflict);
 }
 
+// The unit clauses that were added above the root are assigned where the
+// search is now; one that is false is a conflict.  At the root they
+// become root literals and are done.
+Ref Internal::assert_late_units () {
+  late_dirty = false;
+  Ref conflict = Ref::none;
+  size_t kept = 0;
+  for (size_t i = 0; i < late_units.size (); i++) {
+    const Lit l = late_units[i];
+    const int value = val (l);
+    if (value > 0 && !level (var (l)))
+      continue;
+    if (value > 0 || conflict != Ref::none) {
+      late_units[kept++] = l;
+      continue;
+    }
+    const Ref ref =
+        new_constraint (next_id++, Kind::Clause, {&l, 1}, false, 0);
+    if (value < 0) {
+      conflict = ref;
+      late_units[kept++] = l;
+    } else {
+      assign (l, ref);
+      if (decision_level ())
+        late_units[kept++] = l;
+    }
+  }
+  late_units.resize (kept);
+  return conflict;
+}
+
+// A clause added above the root can be false below the level the search
+// is on: the analysis starts from the highest level of its literals.
+void Internal::backtrack_to_conflict (Ref conflict) {
+  const Constraint &c = deref (arena, conflict);
+  if (c.kind () != Kind::Clause)
+    return;
+  int highest = 0;
+  for (const Lit l : c.lits ())
+    if (val (l))
+      highest = std::max (highest, level (var (l)));
+  if (highest < decision_level ())
+    backtrack (highest);
+}
+
 // 'expandmode' 6, for a clause conflict before its analysis.  The gates
 // that have a value at the root are facts of their own: the formula is
 // the conjunction of these literals and the definitions.  From the gates
@@ -1147,7 +1192,8 @@ uint32_t Internal::fanin_copy (Lit l) {
 Ref Internal::expand_clauses () {
   PROFILE_SCOPE (expand);
   Expander &e = expander;
-  assert (!decision_level () && propagated == trail.size ());
+  assert ((opts.expandfly || !decision_level ()) &&
+          propagated == trail.size ());
   assert (e.ready && simplifier.units.empty ());
   std::vector<Lit> &clause = e.clause;
   std::vector<Lit> instance;
@@ -1201,7 +1247,13 @@ Ref Internal::expand_clauses () {
       stats.expandunits++;
       if (ftab[var (instance[0])].eliminated)
         restore_gate (var (instance[0]));
-      simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
+      if (decision_level ()) {
+        // Above the root: assigned by the search loop, here and again
+        // after every backtrack until the root is reached.
+        late_units.push_back (instance[0]);
+        late_dirty = true;
+      } else
+        simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
     } else {
       clause = instance;
       add_expansion_clause (clause);

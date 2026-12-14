@@ -165,6 +165,9 @@ namespace miniqu {
   OPTION (expanddecide, 1, 0, 1, \
           "copies of existential input variables are decision " \
           "variables (0: they are only assigned by propagation)") \
+  OPTION (expandfly, 0, 0, 1, \
+          "with expandmode=6: add the copies where the search is, " \
+          "without going back to the root") \
   OPTION (expandlink, 0, 0, 3, \
           "clauses that give a copy the value of what it copies when " \
           "the assignment it was made under holds: 1=copies of input " \

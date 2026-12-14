@@ -228,6 +228,11 @@ struct Internal {
   Depend depend;
   Simplifier simplifier;
   Eliminator eliminator;
+  // '--expandfly': unit clauses added above the root.  They hold at the
+  // root, but are assigned where the search is and have to be assigned
+  // again after a backtrack ('assert_late_units').
+  std::vector<Lit> late_units;
+  bool late_dirty = false;
   Expander expander;
   // The cube side ('--expanddual').  While it is at work the two are
   // swapped and 'expanding_dual' is set, so 'expander' is always the one
@@ -293,6 +298,8 @@ struct Internal {
   void note_counterexample (Ref conflict);
   void note_assignment ();
   void note_conjuncts (Ref conflict);
+  [[nodiscard]] Ref assert_late_units ();
+  void backtrack_to_conflict (Ref conflict);
   void link_copy (Var input, Var copy, uint32_t restriction);
   Var expansion_selector (const std::string &assignment);
   void link_gate (Var &selector, const std::string &assignment, Var gate,

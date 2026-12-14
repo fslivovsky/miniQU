@@ -44,6 +44,7 @@ void Internal::backtrack (int new_level) {
   control.resize (static_cast<size_t> (new_level));
   propagated = std::min (propagated, start);
   depend.propagated = std::min (depend.propagated, start);
+  late_dirty = !late_units.empty ();
 }
 
 } // namespace miniqu
