@@ -165,6 +165,7 @@ void Internal::init_expander () {
   e.stamp.assign (e.gates.size (), 0);
   e.assigned.assign (e.universals.size (), 2);
   e.original_order = e.order.size ();
+  e.original_gates = e.gates.size ();
   e.classes =
       !expanding_dual && (opts.expandmode == 2 || opts.expandmode == 3 ||
                           opts.expandmode == 5);
@@ -200,6 +201,92 @@ void Internal::note_counterexample (Ref conflict) {
     swap_expanders ();
   } else if (!opts.expandmode)
     note_assignment ();
+  else if (opts.expandmode == 6)
+    note_conjuncts (conflict);
+}
+
+// 'expandmode' 6, for a clause conflict before its analysis.  The gates
+// that have a value at the root are facts of their own: the formula is
+// the conjunction of these literals and the definitions.  From the gates
+// of the conflicting clause upwards, the first gates with a root value
+// are the facts the conflict is about.  Each of them is instantiated under
+// the values of the universal variables it depends on (as a clause of one
+// literal, 'expand_clauses'): only what it is computed from is copied,
+// not the other conjuncts of the formula, and a fact is instantiated once
+// per assignment of its own universal variables.
+void Internal::note_conjuncts (Ref conflict) {
+  Expander &e = expander;
+  if (!e.ready || !decision_level () ||
+      e.made * 100 >= (int64_t) e.original_vars * opts.expandmax)
+    return;
+  if (e.considered++ % e.interval)
+    return;
+  if (e.fanout_start.empty ()) {
+    // The gates each gate is an input of.
+    const size_t n = e.original_gates;
+    std::vector<uint32_t> count (n + 1, 0);
+    for (size_t g = 0; g < n; g++)
+      for (uint32_t i = 0; i < e.gates[g].size; i++)
+        if (const uint32_t h =
+                e.gate_of[var (e.inputs[e.gates[g].offset + i])])
+          count[h]++;
+    e.fanout_start.assign (n + 1, 0);
+    for (size_t g = 0; g < n; g++)
+      e.fanout_start[g + 1] = e.fanout_start[g] + count[g + 1];
+    e.fanout.resize (e.fanout_start[n]);
+    std::vector<uint32_t> fill (e.fanout_start.begin (),
+                                e.fanout_start.end () - 1);
+    for (size_t g = 0; g < n; g++)
+      for (uint32_t i = 0; i < e.gates[g].size; i++)
+        if (const uint32_t h =
+                e.gate_of[var (e.inputs[e.gates[g].offset + i])])
+          e.fanout[fill[h - 1]++] = static_cast<uint32_t> (g);
+    e.walk.assign (n, 0);
+  }
+  if (++e.walk_stamp == 0) {
+    std::fill (e.walk.begin (), e.walk.end (), 0);
+    e.walk_stamp = 1;
+  }
+  std::vector<uint32_t> &stack = e.stack;
+  stack.clear ();
+  for (const Lit l : deref (arena, conflict).lits ()) {
+    const Var v = var (l);
+    if (v < e.original_vars && e.gate_of[v] &&
+        e.dependent[e.gate_of[v] - 1])
+      stack.push_back (e.gate_of[v] - 1);
+  }
+  size_t found = 0, steps = 0;
+  while (!stack.empty () && found < 4 && steps++ < 100000) {
+    const uint32_t g = stack.back ();
+    stack.pop_back ();
+    if (e.walk[g] == e.walk_stamp)
+      continue;
+    e.walk[g] = e.walk_stamp;
+    const Var out = e.gates[g].out;
+    const int value = val (mk_lit (out));
+    if (!value || level (out)) {
+      for (uint32_t k = e.fanout_start[g]; k < e.fanout_start[g + 1]; k++)
+        stack.push_back (e.fanout[k]);
+      continue;
+    }
+    // A fact: the literal of the gate that is true at the root.
+    found++;
+    const Lit fact = mk_lit (out, value < 0);
+    std::vector<Lit> blocked;
+    uint64_t hash = 1469598103934665603ull ^ fact.x;
+    for (const Var u : e.universals)
+      if (prefix.depends (out, u)) {
+        const int uv = val (mk_lit (u));
+        const bool positive = uv ? uv > 0 : phases[u] > 0;
+        blocked.push_back (mk_lit (u, positive)); // the false literal
+        hash = (hash ^ blocked.back ().x) * 1099511628211ull;
+      }
+    if (blocked.empty () || !e.instantiated.insert (hash).second)
+      continue;
+    e.queue.push_back ({fact});
+    e.queue_blocked.push_back (std::move (blocked));
+  }
+  stack.clear ();
 }
 
 void Internal::note_assignment () {
@@ -359,6 +446,8 @@ void Internal::note_blocked_clause (int pivot_level) {
 bool Internal::expanding () const {
   if (!dual_expander.pending.empty ())
     return true;
+  if (opts.expandmode == 6)
+    return !expander.queue.empty ();
   if (opts.expandmode != 1)
     return !expander.pending.empty ();
   const size_t waiting = expander.queue.size ();

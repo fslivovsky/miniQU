@@ -141,7 +141,7 @@ namespace miniqu {
           "lazy expansion of existential variables on the cube side: " \
           "at a cube conflict the negated circuit is copied under the " \
           "values of the existential variables (as expandmode=0)") \
-  OPTION (expandmode, 0, 0, 5, \
+  OPTION (expandmode, 0, 0, 6, \
           "0=copy the circuit under all universal variables and assert " \
           "its output, 1=copy what the blocking gates of a learnt clause " \
           "are computed from and assert the instantiated clause, 2=copy " \
@@ -151,7 +151,9 @@ namespace miniqu {
           "in the blocked clause, every expandfreq-th time, 4=copy the " \
           "circuit under the universal blocks from the outermost one " \
           "that blocks a learnt clause inwards, 5=under the universal " \
-          "blocks that have a blocking literal only") \
+          "blocks that have a blocking literal only, 6=instantiate the " \
+          "gates with a root value above a conflict under the universal " \
+          "variables they depend on") \
   OPTION (expandfreq, 10, 1, 1000000000, \
           "clauses the same universal literals must block before the " \
           "circuit is copied under them, with expandmode=2") \

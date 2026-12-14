@@ -36,7 +36,14 @@ struct Expander {
   std::vector<uint8_t> touched;      // per gate: depends on a universal
                                      // variable of the current assignment
   size_t original_order = 0;         // the original gates in 'order'
-  std::vector<Var> extra;            // dependencies of the copy being made
+  size_t original_gates = 0;
+  // 'expandmode' 6: the gates each original gate is an input of, marks
+  // for the walk upwards, and the facts instantiated so far (by a hash of
+  // the literal and the assignment).
+  std::vector<uint32_t> fanout_start, fanout, walk;
+  uint32_t walk_stamp = 0;
+  std::unordered_set<uint64_t> instantiated;
+  std::vector<Var> extra; // dependencies of the copy being made
   // The value of a gate under the assignment being expanded: 0 false, 1
   // true, otherwise 2 + its literal; negation flips the lowest bit.
   std::vector<uint32_t> value;

@@ -292,6 +292,7 @@ struct Internal {
   void pad_other_expander ();
   void note_counterexample (Ref conflict);
   void note_assignment ();
+  void note_conjuncts (Ref conflict);
   void note_blocked_clause (int pivot_level);
   [[nodiscard]] Ref expand_clauses ();
   uint32_t fanin_copy (Lit);
