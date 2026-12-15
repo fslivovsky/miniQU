@@ -87,6 +87,7 @@ def main():
     ap.add_argument('--neg', type=int, default=4, help='corrupted variants per instance')
     ap.add_argument('--neg-max-rules', type=int, default=20000)
     ap.add_argument('--cert-config', default='R4')
+    ap.add_argument('--neg-configs', default=','.join(NEG_CONFIGS))
     ap.add_argument('--only', default=None, help='substring filter on instance names')
     ap.add_argument('--cert-only', action='store_true', help='only the certificate runs')
     ap.add_argument('--no-cert', action='store_true')
@@ -129,7 +130,7 @@ def main():
                 k += 1
                 f = f"{base}.neg_{kind}_{seed}.dl"
                 c.write(f)
-                for cfg in NEG_CONFIGS:
+                for cfg in a.neg_configs.split(','):
                     jobs.append((inst, m, f'neg:{kind}:{seed}', cfg, f, None, None))
     print(f"{len(jobs)} runs", flush=True)
 
