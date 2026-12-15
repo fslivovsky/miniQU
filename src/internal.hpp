@@ -231,7 +231,12 @@ struct Internal {
   // '--expandfly': unit clauses added above the root.  They hold at the
   // root, but are assigned where the search is and have to be assigned
   // again after a backtrack ('assert_late_units').
-  std::vector<Lit> late_units;
+  struct LateUnit {
+    Kind kind;
+    Lit lit;     // of the constraint
+    uint64_t id; // of the step that derived it, 0 without a proof
+  };
+  std::vector<LateUnit> late_units;
   bool late_dirty = false;
   Expander expander;
   // The cube side ('--expanddual').  While it is at work the two are

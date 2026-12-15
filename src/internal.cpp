@@ -126,8 +126,8 @@ void Internal::search () {
     } else if (expanding ()) {
       // At the root, like the rounds below (expand.cpp), unless the
       // copies of a fact are added where the search is ('--expandfly').
-      if (decision_level () && !(opts.expandfly && opts.expandmode == 6 &&
-                                 dual_expander.pending.empty ()))
+      if (decision_level () && !(opts.expandfly && (opts.expandmode == 0 ||
+                                                    opts.expandmode == 6)))
         backtrack (0);
       else if (const Ref root_conflict =
                    (opts.expandmode == 1 || opts.expandmode == 6) &&

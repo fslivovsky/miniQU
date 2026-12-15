@@ -215,23 +215,27 @@ Ref Internal::assert_late_units () {
   Ref conflict = Ref::none;
   size_t kept = 0;
   for (size_t i = 0; i < late_units.size (); i++) {
-    const Lit l = late_units[i];
+    const LateUnit u = late_units[i];
+    const Lit l = forced (u.kind, u.lit);
     const int value = val (l);
     if (value > 0 && !level (var (l)))
       continue;
     if (value > 0 || conflict != Ref::none) {
-      late_units[kept++] = l;
+      late_units[kept++] = u;
       continue;
     }
-    const Ref ref =
-        new_constraint (next_id++, Kind::Clause, {&l, 1}, false, 0);
+    // A constraint of its own every time: the one before may be gone.
+    const uint64_t id = next_id++;
+    if (proof)
+      proof->add_derived (id, u.kind, {&u.lit, 1}, {&u.id, 1});
+    const Ref ref = new_constraint (id, u.kind, {&u.lit, 1}, false, 0);
     if (value < 0) {
       conflict = ref;
-      late_units[kept++] = l;
+      late_units[kept++] = u;
     } else {
       assign (l, ref);
       if (decision_level ())
-        late_units[kept++] = l;
+        late_units[kept++] = u;
     }
   }
   late_units.resize (kept);
@@ -242,8 +246,6 @@ Ref Internal::assert_late_units () {
 // is on: the analysis starts from the highest level of its literals.
 void Internal::backtrack_to_conflict (Ref conflict) {
   const Constraint &c = deref (arena, conflict);
-  if (c.kind () != Kind::Clause)
-    return;
   int highest = 0;
   for (const Lit l : c.lits ())
     if (val (l))
@@ -957,9 +959,10 @@ Ref Internal::expand () {
   }
   Expander &e = expander;
   const Kind kind = expanding_dual ? Kind::Cube : Kind::Clause;
-  assert (!decision_level () && propagated == trail.size ());
+  assert ((opts.expandfly || !decision_level ()) &&
+          propagated == trail.size ());
   assert (e.ready && !e.pending.empty () && simplifier.units.empty ());
-  if (opts.expandkeep && !expanding_dual &&
+  if (opts.expandkeep && !expanding_dual && !decision_level () &&
       e.live * 100 > (int64_t) e.original_vars * opts.expandkeep &&
       e.live > e.sweep_at)
     forget_expansions ();
@@ -1093,7 +1096,12 @@ Ref Internal::expand () {
     const Lit stored = forced (kind, unit);
     if (proof)
       proof->add_instance (id, kind, premises[0], {&stored, 1});
-    simplifier.units.push_back ({id, kind, stored});
+    if (decision_level ()) {
+      // Above the root ('--expandfly'): the search loop assigns it.
+      late_units.push_back ({kind, stored, proof ? id : 0});
+      late_dirty = true;
+    } else
+      simplifier.units.push_back ({id, kind, stored});
   };
   for (const std::string &assignment : e.pending) {
     if (status != Status::Unknown || terminated)
@@ -1250,7 +1258,7 @@ Ref Internal::expand_clauses () {
       if (decision_level ()) {
         // Above the root: assigned by the search loop, here and again
         // after every backtrack until the root is reached.
-        late_units.push_back (instance[0]);
+        late_units.push_back ({Kind::Clause, instance[0], 0});
         late_dirty = true;
       } else
         simplifier.units.push_back ({next_id++, Kind::Clause, instance[0]});
