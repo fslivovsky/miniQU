@@ -13,7 +13,7 @@ import resource
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
@@ -62,6 +62,18 @@ def run_one(cfg, formula, strategy, order, timeout, mem_mb, cert=None):
     return res
 
 
+def prep(inst, work, solve_timeout):
+    name = os.path.basename(inst).rsplit('.', 1)[0]
+    mf = os.path.join(work, name + '.meta.json')
+    if os.path.exists(mf):
+        return json.load(open(mf))
+    m = prepare(inst, work, solve_timeout)
+    if m.get('status') != 'OK':
+        with open(mf, 'w') as f:
+            json.dump(m, f)
+    return m
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--instances', required=True)
@@ -84,18 +96,8 @@ def main():
     configs = a.configs.split(',')
 
     # 1. preparation (solving with traces, proof replay + validation, extraction)
-    def prep(inst):
-        name = os.path.basename(inst).rsplit('.', 1)[0]
-        mf = os.path.join(a.work, name + '.meta.json')
-        if os.path.exists(mf):
-            return json.load(open(mf))
-        m = prepare(inst, a.work, a.solve_timeout)
-        if m.get('status') != 'OK':
-            with open(mf, 'w') as f:
-                json.dump(m, f)
-        return m
-    with ThreadPoolExecutor(a.jobs) as ex:
-        metas = list(ex.map(prep, insts))
+    with ProcessPoolExecutor(a.jobs) as ex:
+        metas = list(ex.map(prep, insts, [a.work] * len(insts), [a.solve_timeout] * len(insts)))
     with open(a.results + '.instances.json', 'w') as f:
         json.dump(metas, f, indent=1)
     ok = [(i, m) for i, m in zip(insts, metas) if m.get('status') == 'OK']
