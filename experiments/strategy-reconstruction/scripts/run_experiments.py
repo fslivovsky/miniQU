@@ -88,6 +88,8 @@ def main():
     ap.add_argument('--neg-max-rules', type=int, default=20000)
     ap.add_argument('--cert-config', default='R4')
     ap.add_argument('--only', default=None, help='substring filter on instance names')
+    ap.add_argument('--cert-only', action='store_true', help='only the certificate runs')
+    ap.add_argument('--no-cert', action='store_true')
     a = ap.parse_args()
     os.makedirs(a.work, exist_ok=True)
     insts = sorted(glob.glob(os.path.join(a.instances, '*.qdimacs')))
@@ -107,11 +109,13 @@ def main():
     jobs = []
     for inst, m in ok:
         base = os.path.join(a.work, m['instance'])
-        for cfg in configs:
-            jobs.append((inst, m, 'orig', cfg, base + '.dl', base + '.order', None))
-        jobs.append((inst, m, 'orig', a.cert_config + '+cert', base + '.dl', base + '.order',
-                     base + '.cert'))
-        if a.neg and m['dl_rules'] <= a.neg_max_rules:
+        if not a.cert_only:
+            for cfg in configs:
+                jobs.append((inst, m, 'orig', cfg, base + '.dl', base + '.order', None))
+        if not a.no_cert:
+            jobs.append((inst, m, 'orig', a.cert_config + '+cert', base + '.dl', base + '.order',
+                         base + '.cert'))
+        if a.neg and not a.cert_only and m['dl_rules'] <= a.neg_max_rules:
             qbf = parse_qdimacs(inst)
             st = read_strategy(base + '.dl')
             k = 0

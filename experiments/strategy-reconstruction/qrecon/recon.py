@@ -139,13 +139,36 @@ class Reconstructor:
         return True, None
 
     def _log_proof(self):
+        """Append the lemmas the solver has logged since the last call (binary DRAT, read
+        incrementally from PySAT's proof file; deletions are ignored)."""
         if self.cert is None:
             return
-        pr = self.solver.get_proof() or []
-        for line in pr[self.proof_ptr:]:
-            if not line.startswith('d'):
-                self.cert.append('l ' + line)
-        self.proof_ptr = len(pr)
+        import pysolvers
+        sv = self.solver.solver
+        pysolvers.flushpr(sv.prfp)
+        f = sv.prfile
+        f.seek(self.proof_ptr)
+        data = f.read()
+        k, n = 0, len(data)
+        while k < n:
+            kind = data[k]
+            k += 1
+            lits = []
+            while True:
+                x, sh = 0, 0
+                while True:
+                    b = data[k]
+                    k += 1
+                    x |= (b & 0x7f) << sh
+                    sh += 7
+                    if not b & 0x80:
+                        break
+                if x == 0:
+                    break
+                lits.append(-(x >> 1) if x & 1 else x >> 1)
+            if kind == 0x61:  # 'a'
+                self.cert.append('l ' + ' '.join(map(str, lits)) + ' 0')
+        self.proof_ptr += n
 
     def entailed(self, u, P, allow_full=True, use_rup=None):
         """Check DB |= P for the head rule of u (with caching)."""
@@ -170,7 +193,6 @@ class Reconstructor:
         """Add conclusion C justified by the head rules of the lists us; advance them."""
         C = list(C)
         if self.cert is not None:
-            self._log_proof()   # unit propagation may have used learned clauses
             self.cert.append('u ' + ' '.join(f"{u} {self.head[u]}" for u in us) + ' 0')
         self.solver.add_clause(C)
         self.up.add(C)
