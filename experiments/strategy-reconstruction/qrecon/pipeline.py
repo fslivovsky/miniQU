@@ -14,10 +14,15 @@ MINIQU = os.environ.get('MINIQU', os.path.join(HERE, '..', '..', '..', 'build', 
 
 
 def prepare(instance, outdir, timeout=60, convention='decomposed', trim=True):
+    if instance.endswith('.qcir') or instance.endswith('.qcir.gz'):
+        return prepare_qcir(instance, outdir, timeout, convention, trim)
     os.makedirs(outdir, exist_ok=True)
-    name = os.path.basename(instance).rsplit('.', 1)[0]
+    name = os.path.basename(instance)
+    for ext in ('.gz', '.qdimacs'):
+        if name.endswith(ext):
+            name = name[:-len(ext)]
     base = os.path.join(outdir, name)
-    meta = dict(instance=name, path=instance, convention=convention, trim=trim)
+    meta = dict(instance=name, path=instance, convention=convention, trim=trim, input='qdimacs')
     trace = base + '.trace'
     t0 = time.perf_counter()
     try:
@@ -69,6 +74,8 @@ def prepare(instance, outdir, timeout=60, convention='decomposed', trim=True):
     st.write(base + '.dl')
     st.write_order(base + '.order')
     meta['status'] = 'OK'
+    meta['formula'] = instance
+    meta['truth'] = 'false'
     _cleanup(trace)
     with open(base + '.meta.json', 'w') as f:
         json.dump(meta, f, indent=1)
@@ -78,3 +85,91 @@ def prepare(instance, outdir, timeout=60, convention='decomposed', trim=True):
 def _cleanup(p):
     if os.path.exists(p) and not os.environ.get('KEEP_TRACE'):
         os.remove(p)
+
+
+# --------------------------------------------------------------------------------------------
+# QCIR input: the CaDiCaL-style rewrite of miniQU writes QLRUP proofs (--proof).
+MINIQU_QCIR = os.environ.get('MINIQU_QCIR', 'miniQU')
+QCIR_OPTS = ['--no-conedeps', '--no-expand', '--no-expanddual', '--mode=0']
+
+
+def prepare_qcir(instance, outdir, timeout=60, convention='decomposed', trim=True, opts=None):
+    """Solve a QCIR instance with a QLRUP proof; for a false formula extract the universal
+    strategy, for a true one the existential strategy (as the universal strategy of the dual).
+    The prenex CNF the strategy refers to is written to <name>.pcnf.qdimacs."""
+    from .qcir import QCIR, QCIRError, pcnf
+    from .qlrup import replay_qlrup
+    from .qbf import write_qdimacs
+    os.makedirs(outdir, exist_ok=True)
+    name = os.path.basename(instance)
+    for ext in ('.gz', '.qcir'):
+        if name.endswith(ext):
+            name = name[:-len(ext)]
+    base = os.path.join(outdir, name)
+    meta = dict(instance=name, path=instance, convention=convention, trim=trim, input='qcir')
+    prf = base + '.qlrup'
+    cmd = [MINIQU_QCIR, '--verb=0', f'--proof={prf}'] + (opts if opts is not None else QCIR_OPTS) + [instance]
+    meta['solver_cmd'] = ' '.join(cmd)
+    t0 = time.perf_counter()
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = [l for l in r.stdout.strip().splitlines() if l and not l.startswith('c')]
+        meta['solver_result'] = out[-1] if out else 'NONE'
+    except subprocess.TimeoutExpired:
+        meta['solver_result'] = 'TIMEOUT'
+    meta['solve_time'] = time.perf_counter() - t0
+    res = meta['solver_result']
+    if res not in ('UNSATISFIABLE', 'SATISFIABLE'):
+        meta['status'] = res
+        _cleanup(prf)
+        return meta
+    side = 'c' if res == 'UNSATISFIABLE' else 't'
+    meta['side'] = side
+    meta['truth'] = 'false' if side == 'c' else 'true'
+    meta['proof_bytes'] = os.path.getsize(prf) if os.path.exists(prf) else 0
+    t1 = time.perf_counter()
+    try:
+        qc = QCIR(instance)
+        qbf = pcnf(qc, side)
+        meta.update(qcir_vars=qc.n, qcir_gates=qc.ngates)
+        proof, info = replay_qlrup(qc, qbf, prf, side)
+    except (ProofError, QCIRError, ValueError, KeyError, IndexError) as e:
+        meta['status'] = 'REPLAY_ERROR'
+        meta['error'] = f"{type(e).__name__}: {e}"
+        _cleanup(prf)
+        return meta
+    meta.update(info)
+    meta.update(nvars=qbf.nvars, nclauses=len(qbf.clauses), nblocks=len(qbf.blocks),
+                nuniv=len(qbf.universals()))
+    meta['untrimmed_proof_steps'] = len(proof.lits)
+    if trim:
+        proof = proof.trimmed()
+    meta['replay_time'] = time.perf_counter() - t1
+    meta.update(proof.stats())
+    formula = base + '.pcnf.qdimacs'
+    write_qdimacs(formula, qbf.blocks, qbf.clauses, qbf.nvars)
+    meta['formula'] = formula
+    qrp = base + '.qrp'
+    proof.write_qrp(qrp)
+    t2 = time.perf_counter()
+    try:
+        read_qrp(qrp, parse_qdimacs(formula), check=True)
+        meta['proof_valid'] = True
+    except ProofError as e:
+        meta['proof_valid'] = False
+        meta['status'] = 'INVALID_PROOF'
+        meta['error'] = str(e)
+        _cleanup(prf)
+        return meta
+    meta['proof_check_time'] = time.perf_counter() - t2
+    t3 = time.perf_counter()
+    st = extract_bj(proof, convention)
+    meta['extract_time'] = time.perf_counter() - t3
+    meta.update(st.stats())
+    st.write(base + '.dl')
+    st.write_order(base + '.order')
+    meta['status'] = 'OK'
+    _cleanup(prf)
+    with open(base + '.meta.json', 'w') as f:
+        json.dump(meta, f, indent=1)
+    return meta

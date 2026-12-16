@@ -62,8 +62,16 @@ def run_one(cfg, formula, strategy, order, timeout, mem_mb, cert=None):
     return res
 
 
+def name_of(inst):
+    name = os.path.basename(inst)
+    for ext in ('.gz', '.qdimacs', '.qcir', '.qdimacs'):
+        if name.endswith(ext):
+            name = name[:-len(ext)]
+    return name
+
+
 def prep(inst, work, solve_timeout):
-    name = os.path.basename(inst).rsplit('.', 1)[0]
+    name = name_of(inst)
     mf = os.path.join(work, name + '.meta.json')
     if os.path.exists(mf):
         return json.load(open(mf))
@@ -93,7 +101,8 @@ def main():
     ap.add_argument('--no-cert', action='store_true')
     a = ap.parse_args()
     os.makedirs(a.work, exist_ok=True)
-    insts = sorted(glob.glob(os.path.join(a.instances, '*.qdimacs')))
+    insts = sorted(f for pat in ('*.qdimacs', '*.qcir', '*.qcir.gz')
+                   for f in glob.glob(os.path.join(a.instances, pat)))
     if a.only:
         insts = [i for i in insts if a.only in i]
     configs = a.configs.split(',')
@@ -110,6 +119,7 @@ def main():
     jobs = []
     for inst, m in ok:
         base = os.path.join(a.work, m['instance'])
+        inst = m.get('formula', inst)   # QCIR: the prenex CNF the strategy refers to
         if not a.cert_only:
             for cfg in configs:
                 jobs.append((inst, m, 'orig', cfg, base + '.dl', base + '.order', None))
@@ -143,6 +153,7 @@ def main():
         res['instance'] = m['instance']
         res['family'] = family(m['instance'])
         res['variant'] = variant
+        res['truth'] = m.get('truth', 'false')
         return res
     done = 0
     t0 = time.time()

@@ -38,7 +38,8 @@ for r in orig:
     R[r['instance']][r['config']] = r
 insts = sorted(R)
 configs = ['B0', 'B1', 'R0', 'R0+', 'R1', 'R2', 'R3', 'R4', 'R4-noET', 'R4-noinc',
-           'R5-short', 'R5-unassigned', 'R5-invalidated', 'R6-batch', 'R4+cert']
+           'R5-short', 'R5-unassigned', 'R5-invalidated', 'R6-batch']
+configs += sorted({r['config'] for r in orig if r['config'].endswith('+cert')})
 configs = [c for c in configs if any(c in R[i] for i in insts)]
 T = a.timeout
 
@@ -63,7 +64,9 @@ def fam(i):
 
 out = []
 P = out.append
-P(f"# Results summary\n\n{len(insts)} false instances with validated proofs; timeout {T:.0f}s "
+P(f"# Results summary\n\n{len(insts)} instances with validated proofs "
+  f"({sum(1 for i in insts if metas[i].get('truth', 'false') == 'false')} false, "
+  f"{sum(1 for i in insts if metas[i].get('truth') == 'true')} true); timeout {T:.0f}s "
   f"per run.  Times are validation times in seconds (strategy extraction and file loading "
   f"excluded).\n")
 P("## Per configuration (original strategies)\n")
@@ -84,6 +87,23 @@ for c in configs:
       f"{par2:.0f} | {gm:.3f} | {sp:.2f} | {s('sat_calls')} | {s('failed_checks')} | "
       f"{s('rup_success')} | {s('cache_hits')} | {s('conflicts')} |")
 P(f"\n'common' = the {len(common)} instances solved by every configuration.\n")
+
+# ---- by truth value (QCIR: true formulas are validated through the dual) -------------------
+truths = sorted({metas[i].get('truth', 'false') for i in insts})
+if len(truths) > 1 or truths != ['false']:
+    P("## By truth value\n")
+    P("| config | " + " | ".join(f"{tv}: valid / n | {tv}: speed-up vs B0" for tv in truths) + " |")
+    P("|---|" + "---|---|" * len(truths))
+    for c in configs:
+        cells = []
+        for tv in truths:
+            I = [i for i in insts if metas[i].get('truth', 'false') == tv]
+            nv = sum(1 for i in I if ok(R[i].get(c)))
+            both = [i for i in I if ok(R[i].get(c)) and ok(R[i].get('B0'))]
+            sp = gmean([R[i]['B0']['time'] / max(R[i][c]['time'], 1e-4) for i in both])
+            cells += [f"{nv} / {len(I)}", f"{sp:.2f}"]
+        P(f"| {c} | " + " | ".join(cells) + " |")
+    P("")
 
 # ---- per family ------------------------------------------------------------------------
 P("## Per family: median validation time (s) and proof statistics\n")
@@ -192,20 +212,20 @@ for c in configs:
 I = [i for i in insts if not ok(R[i].get('B0'))]
 P(f"- Q7: B0 fails on {len(I)} instances" + (f": {', '.join(I)}" if I else "") + ".")
 # Q8
-if 'R4+cert' in configs:
-    I = [i for i in insts if ok(R[i].get('R4+cert'))]
-    good = [i for i in I if R[i]['R4+cert'].get('cert_ok')]
-    bad = [(i, R[i]['R4+cert'].get('cert_error')) for i in I if not R[i]['R4+cert'].get('cert_ok')]
-    P(f"- Q8: certificates (R4): {len(good)}/{len(I)} checked successfully" +
-      (f"; failures: {bad}" if bad else "") + ".")
-    if good:
-        lem = [R[i]['R4+cert']['cert_lemmas'] for i in good]
-        rat = [R[i]['R4+cert']['cert_lemmas'] / metas[i]['proof_steps'] for i in good]
-        rat2 = [(R[i]['R4+cert']['cert_literals']) / max(1, metas[i]['proof_literals']) for i in good]
-        ct = [R[i]['R4+cert']['cert_check_time'] / max(R[i]['B0']['time'], 1e-4) for i in good if ok(R[i].get('B0'))]
-        P(f"  CDCL lemmas per certificate: median {statistics.median(lem):.0f}; lemmas / proof steps: "
-          f"median {statistics.median(rat):.3f}; lemma literals / proof literals: median "
-          f"{statistics.median(rat2):.3f}; certificate check time / B0 time: gmean {gmean(ct):.2f}.")
+for CC in [c for c in configs if c.endswith('+cert')]:
+        I = [i for i in insts if ok(R[i].get(CC))]
+        good = [i for i in I if R[i][CC].get('cert_ok')]
+        bad = [(i, R[i][CC].get('cert_error')) for i in I if not R[i][CC].get('cert_ok')]
+        P(f"- Q8: certificates ({CC}): {len(good)}/{len(I)} checked successfully" +
+          (f"; failures: {bad}" if bad else "") + ".")
+        if good:
+            lem = [R[i][CC]['cert_lemmas'] for i in good]
+            rat = [R[i][CC]['cert_lemmas'] / metas[i]['proof_steps'] for i in good]
+            rat2 = [(R[i][CC]['cert_literals']) / max(1, metas[i]['proof_literals']) for i in good]
+            ct = [R[i][CC]['cert_check_time'] / max(R[i]['B0']['time'], 1e-4) for i in good if ok(R[i].get('B0'))]
+            P(f"  CDCL lemmas per certificate: median {statistics.median(lem):.0f}; lemmas / proof steps: "
+              f"median {statistics.median(rat):.3f}; lemma literals / proof literals: median "
+              f"{statistics.median(rat2):.3f}; certificate check time / B0 time: gmean {gmean(ct):.2f}.")
 
 # ---- negative tests --------------------------------------------------------------------
 neg = [r for r in rows if r['variant'] != 'orig']
