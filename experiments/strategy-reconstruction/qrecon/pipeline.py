@@ -102,7 +102,7 @@ def prepare_qcir(instance, outdir, timeout=60, convention='decomposed', trim=Tru
     strategy, for a true one the existential strategy (as the universal strategy of the dual).
     The prenex CNF the strategy refers to is written to <name>.pcnf.qdimacs."""
     from .qcir import QCIR, QCIRError, pcnf
-    from .qlrup import replay_qlrup
+    from .stream import check_qrp_stream, replay_qlrup_stream
     from .qbf import write_qdimacs
     os.makedirs(outdir, exist_ok=True)
     name = os.path.basename(instance)
@@ -145,48 +145,44 @@ def prepare_qcir(instance, outdir, timeout=60, convention='decomposed', trim=Tru
     meta['truth'] = 'false' if side == 'c' else 'true'
     meta['proof_bytes'] = os.path.getsize(prf) if os.path.exists(prf) else 0
     t1 = time.perf_counter()
+    qrp = base + '.qrp'
     try:
         qc = QCIR(instance)
         qbf = pcnf(qc, side)
         meta.update(qcir_vars=qc.n, qcir_gates=qc.ngates)
-        proof, info = replay_qlrup(qc, qbf, prf, side)
+        if convention != 'decomposed':
+            raise ValueError('the streaming replay extracts with the decomposed convention')
+        st, info, pstats = replay_qlrup_stream(qc, qbf, prf, side, qrp)
     except (ProofError, QCIRError, ValueError, KeyError, IndexError) as e:
         meta['status'] = 'REPLAY_ERROR'
         meta['error'] = f"{type(e).__name__}: {e}"
         _cleanup(prf)
         return meta
+    _cleanup(prf)
     meta.update(info)
+    meta.update(pstats)
+    meta['trimmed_by'] = 'qlrup-trim' if QLRUP_TRIM else 'none'
     meta.update(nvars=qbf.nvars, nclauses=len(qbf.clauses), nblocks=len(qbf.blocks),
                 nuniv=len(qbf.universals()))
-    meta['untrimmed_proof_steps'] = len(proof.lits)
-    if trim:
-        proof = proof.trimmed()
     meta['replay_time'] = time.perf_counter() - t1
-    meta.update(proof.stats())
     formula = base + '.pcnf.qdimacs'
     write_qdimacs(formula, qbf.blocks, qbf.clauses, qbf.nvars)
     meta['formula'] = formula
-    qrp = base + '.qrp'
-    proof.write_qrp(qrp)
+    st.write(base + '.dl')
+    st.write_order(base + '.order')
+    meta.update(st.stats())
+    del st, qbf
     t2 = time.perf_counter()
-    try:
-        read_qrp(qrp, parse_qdimacs(formula), check=True)
+    try:   # independent re-validation of the written proof against the written formula
+        meta.update(check_qrp_stream(qrp, parse_qdimacs(formula)))
         meta['proof_valid'] = True
     except ProofError as e:
         meta['proof_valid'] = False
         meta['status'] = 'INVALID_PROOF'
         meta['error'] = str(e)
-        _cleanup(prf)
         return meta
     meta['proof_check_time'] = time.perf_counter() - t2
-    t3 = time.perf_counter()
-    st = extract_bj(proof, convention)
-    meta['extract_time'] = time.perf_counter() - t3
-    meta.update(st.stats())
-    st.write(base + '.dl')
-    st.write_order(base + '.order')
     meta['status'] = 'OK'
-    _cleanup(prf)
     with open(base + '.meta.json', 'w') as f:
         json.dump(meta, f, indent=1)
     return meta

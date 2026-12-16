@@ -33,7 +33,7 @@ def _text_steps(path):
                 z = t.index('0', 4)
                 yield ('o', int(t[1]), t[2], int(t[3]), [int(x) for x in t[4:z]], None)
             elif k == 'd':
-                yield ('d', None, None, None, None, None)
+                yield ('d', None, None, None, [int(x) for x in t[1:] if x != '0'], None)
             elif k in ('x', 'e', 'i'):
                 yield (k, None, None, None, None, None)
             else:
@@ -87,8 +87,7 @@ def _binary_steps(path):
             ls = lits()
             yield ('a', cid, 'ct'[t], None, ls, nums())
         elif k == 'd':
-            nums()
-            yield ('d', None, None, None, None, None)
+            yield ('d', None, None, None, nums(), None)
         else:
             raise ProofError(f"step '{k}' (lazy expansion) is not supported")
 
