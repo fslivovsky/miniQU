@@ -90,6 +90,10 @@ def _cleanup(p):
 # --------------------------------------------------------------------------------------------
 # QCIR input: the CaDiCaL-style rewrite of miniQU writes QLRUP proofs (--proof).
 MINIQU_QCIR = os.environ.get('MINIQU_QCIR', 'miniQU')
+# qlrup-trim (qu-check, tools/qlrup-trim.cc): keeps only the steps the empty constraint
+# depends on, before the (memory-hungry) Python replay.  The replay trims to the same cone,
+# so the extracted strategy does not change.
+QLRUP_TRIM = os.environ.get('QLRUP_TRIM')
 QCIR_OPTS = ['--no-conedeps', '--no-expand', '--no-expanddual', '--mode=0']
 
 
@@ -123,6 +127,19 @@ def prepare_qcir(instance, outdir, timeout=60, convention='decomposed', trim=Tru
         meta['status'] = res
         _cleanup(prf)
         return meta
+    meta['proof_bytes_untrimmed'] = os.path.getsize(prf) if os.path.exists(prf) else 0
+    if QLRUP_TRIM and os.path.exists(prf):
+        tt = time.perf_counter()
+        r = subprocess.run([QLRUP_TRIM, '--text', '--quiet', prf, prf + '.trim'],
+                           capture_output=True, text=True)
+        meta['trim_time'] = time.perf_counter() - tt
+        if r.returncode != 0:
+            meta['status'] = 'TRIM_ERROR'
+            meta['error'] = (r.stderr.strip().splitlines() or [''])[-1]
+            _cleanup(prf)
+            _cleanup(prf + '.trim')
+            return meta
+        os.replace(prf + '.trim', prf)
     side = 'c' if res == 'UNSATISFIABLE' else 't'
     meta['side'] = side
     meta['truth'] = 'false' if side == 'c' else 'true'

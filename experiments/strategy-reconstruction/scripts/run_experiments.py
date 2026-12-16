@@ -13,7 +13,7 @@ import resource
 import subprocess
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
@@ -70,16 +70,32 @@ def name_of(inst):
     return name
 
 
-def prep(inst, work, solve_timeout):
+def prep(inst, work, solve_timeout, mem_mb, prep_timeout):
+    """Prepare one instance in a child process with a memory and time limit, so that one
+    large proof cannot take the whole run down; failures are recorded as PREP_MEMOUT /
+    PREP_TIMEOUT / PREP_ERROR."""
     name = name_of(inst)
     mf = os.path.join(work, name + '.meta.json')
-    if os.path.exists(mf):
-        return json.load(open(mf))
-    m = prepare(inst, work, solve_timeout)
-    if m.get('status') != 'OK':
-        with open(mf, 'w') as f:
-            json.dump(m, f)
-    return m
+    if not os.path.exists(mf):
+        cmd = [sys.executable, os.path.join(HERE, 'prepare.py'), inst, '--out', work,
+               '--timeout', str(solve_timeout)]
+        status, err = None, ''
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, preexec_fn=limit(mem_mb),
+                               timeout=solve_timeout + prep_timeout)
+            if r.returncode != 0:
+                err = (r.stderr.strip().splitlines() or [''])[-1]
+                status = 'PREP_MEMOUT' if ('MemoryError' in r.stderr or r.returncode < 0
+                                           or 'std::bad_alloc' in r.stderr) else 'PREP_ERROR'
+        except subprocess.TimeoutExpired:
+            status = 'PREP_TIMEOUT'
+        if status and not os.path.exists(mf):
+            with open(mf, 'w') as f:
+                json.dump(dict(instance=name, path=inst, status=status, error=err), f)
+        for ext in ('.trace', '.qlrup', '.qlrup.trim'):   # leftovers of a killed preparation
+            if os.path.exists(os.path.join(work, name + ext)):
+                os.remove(os.path.join(work, name + ext))
+    return json.load(open(mf))
 
 
 def main():
@@ -91,6 +107,10 @@ def main():
     ap.add_argument('--solve-timeout', type=float, default=300)
     ap.add_argument('--jobs', type=int, default=3)
     ap.add_argument('--mem', type=int, default=6000)
+    ap.add_argument('--prep-mem', type=int, default=16000,
+                    help='memory limit (MB) for preparing one instance (solver + replay)')
+    ap.add_argument('--prep-timeout', type=float, default=3600,
+                    help='time limit (s) for proof replay and extraction of one instance')
     ap.add_argument('--configs', default=','.join(CONFIGS))
     ap.add_argument('--neg', type=int, default=4, help='corrupted variants per instance')
     ap.add_argument('--neg-max-rules', type=int, default=20000)
@@ -108,8 +128,9 @@ def main():
     configs = a.configs.split(',')
 
     # 1. preparation (solving with traces, proof replay + validation, extraction)
-    with ProcessPoolExecutor(a.jobs) as ex:
-        metas = list(ex.map(prep, insts, [a.work] * len(insts), [a.solve_timeout] * len(insts)))
+    with ThreadPoolExecutor(a.jobs) as ex:
+        metas = list(ex.map(lambda i: prep(i, a.work, a.solve_timeout, a.prep_mem,
+                                           a.prep_timeout), insts))
     with open(a.results + '.instances.json', 'w') as f:
         json.dump(metas, f, indent=1)
     ok = [(i, m) for i, m in zip(insts, metas) if m.get('status') == 'OK']

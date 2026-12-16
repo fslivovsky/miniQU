@@ -17,4 +17,8 @@ ap.add_argument('--no-trim', action='store_true')
 a = ap.parse_args()
 for inst in a.instances:
     m = prepare(inst, a.out, a.timeout, a.convention, not a.no_trim)
+    mf = os.path.join(a.out, m['instance'] + '.meta.json')
+    if not os.path.exists(mf):
+        with open(mf, 'w') as f:
+            json.dump(m, f, indent=1)
     print(json.dumps({k: m.get(k) for k in ('instance', 'status', 'proof_steps', 'proof_reductions', 'dl_rules', 'error')}))
