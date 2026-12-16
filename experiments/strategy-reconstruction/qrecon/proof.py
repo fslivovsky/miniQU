@@ -227,12 +227,16 @@ def replay_trace(qbf: QBF, trace_path, stop_at_empty=True):
     units = {}  # literal -> step of a unit clause (used to repair root-level simplifications)
     info = dict(trace_clauses=0, trace_terms=0, unit_repairs=0, skipped_premises=0,
                 mismatches=0)
+    by_lits = {}  # literal set (as given and reduced) -> step, for traces listing originals
     for i, c in enumerate(qbf.clauses, 1):
         s = set(c)
         if any(-l in s for l in s):
             continue
-        st = pr.reduce_full(pr.add_input(sorted(s), i))
+        st0 = pr.add_input(sorted(s), i)
+        st = pr.reduce_full(st0)
         id2step[i] = st
+        by_lits.setdefault(pr.lits[st0], st)
+        by_lits.setdefault(pr.lits[st], st)
         if len(pr.lits[st]) == 1:
             units.setdefault(next(iter(pr.lits[st])), st)
         if pr.empty is not None and stop_at_empty:
@@ -251,7 +255,13 @@ def replay_trace(qbf: QBF, trace_path, stop_at_empty=True):
             recorded = frozenset(int(x) for x in t[2:z])
             prem = [int(x) for x in t[z + 1:] if x != '0']
             if not prem:
-                raise ProofError(f"trace clause {cid} without premises")
+                # an original clause listed in the trace (format of the CaDiCaL-style rewrite;
+                # its ids are its own): find the input clause with these literals
+                if recorded in by_lits:
+                    id2step[cid] = by_lits[recorded]
+                    info['listed_originals'] = info.get('listed_originals', 0) + 1
+                    continue
+                raise ProofError(f"trace clause {cid} without premises is no input clause")
             for p in prem:
                 if p not in id2step:
                     raise ProofError(f"trace clause {cid}: unknown premise {p}")
