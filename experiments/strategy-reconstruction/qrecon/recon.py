@@ -81,6 +81,29 @@ class Timeout(Exception):
     pass
 
 
+class Model:
+    """A countermodel restricted to the variables that rule conditions and premises mention:
+    one byte per such variable (1 true, 2 false) instead of a set of all literals."""
+    __slots__ = ('val',)
+
+    def __init__(self, model, index):
+        # model[i] is the literal of variable i + 1 (PySAT); index: var -> position
+        val = bytearray(len(index))
+        n = len(model)
+        for v, k in index.items():
+            if v <= n:
+                val[k] = 1 if model[v - 1] > 0 else 2
+        self.val = val
+
+    def falsifies(self, C, index):
+        val = self.val
+        for l in C:
+            k = index.get(abs(l))
+            if k is None or val[k] != (2 if l > 0 else 1):
+                return False
+        return True
+
+
 class Reconstructor:
     def __init__(self, qbf, strategy, **opts):
         o = dict(DEFAULTS)
@@ -111,6 +134,11 @@ class Reconstructor:
                       fresh_conflicts=0, fresh_decisions=0, fresh_propagations=0)
         self.t_sat = 0.0
         self.t_up = 0.0
+        rel = set(self.lists)
+        for rs in self.lists.values():
+            for C, _ in rs:
+                rel.update(abs(l) for l in C)
+        self.mindex = {v: k for k, v in enumerate(sorted(rel))}
 
     # ----------------------------------------------------------------------------------
     @staticmethod
@@ -205,7 +233,7 @@ class Reconstructor:
         ok, model = self.cdcl(P)
         if not ok:
             if self.o['cache']:
-                self.cache[u] = set(model)
+                self.cache[u] = Model(model, self.mindex)
             if self.counterexample is None:
                 self.counterexample = dict(u=u, rule=self.head[u], premise=sorted(P, key=abs),
                                            model=model[:self.qbf.nvars])
@@ -227,7 +255,7 @@ class Reconstructor:
             self.counterexample = None
         if self.o['cache'] and self.cache:
             self.clock += 1
-            for v in [v for v, m in self.cache.items() if all(-l in m for l in C)]:
+            for v in [v for v, m in self.cache.items() if m.falsifies(C, self.mindex)]:
                 del self.cache[v]
                 self.invalidated_at[v] = self.clock
         if not C:
@@ -366,8 +394,8 @@ class Reconstructor:
                 for u in cands:
                     self.add([u], self.rule(u)[0])
                 return True
-            m = set(model)
-            failed = [u for u in cands if all(-l in m for l in self.premise(u, self.rule(u)))]
+            m = Model(model, self.mindex)
+            failed = [u for u in cands if m.falsifies(self.premise(u, self.rule(u)), self.mindex)]
             for u in failed:
                 self.cache[u] = m
             cands = [u for u in cands if u not in failed]
@@ -548,7 +576,7 @@ def run_pool(self):
         return out
 
     def register(model):
-        m = set(model)
+        m = Model(model, self.mindex)
         mid_counter[0] += 1
         models[mid_counter[0]] = (m, set())
         return mid_counter[0], m
@@ -578,7 +606,7 @@ def run_pool(self):
             models[mid][1].discard((u, j))
             if not models[mid][1]:
                 del models[mid]
-        for mid2 in [x for x, (m, keys) in models.items() if all(-l in m for l in Cl)]:
+        for mid2 in [x for x, (m, keys) in models.items() if m.falsifies(Cl, self.mindex)]:
             for key in models[mid2][1]:
                 cache.pop(key, None)
             del models[mid2]
@@ -670,7 +698,7 @@ def run_pool(self):
             cache_on((u, j), mid)      # (at least this key: the model is kept while used)
             if o['share']:
                 for key in candidates():
-                    if key not in cache and all(-l in m for l in premise(*key)):
+                    if key not in cache and m.falsifies(premise(*key), self.mindex):
                         cache_on(key, mid)
                         ps['shared_hits'] += 1
         if progress:
