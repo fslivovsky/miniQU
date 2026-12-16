@@ -39,6 +39,11 @@ for r in orig:
 insts = sorted(R)
 configs = ['B0', 'B1', 'R0', 'R0+', 'R1', 'R2', 'R3', 'R4', 'R4-noET', 'R4-noinc',
            'R5-short', 'R5-unassigned', 'R5-invalidated', 'R6-batch']
+# any other configuration in the data (e.g. R7-R10) is appended rather than silently dropped
+_known = set(configs)
+configs += sorted({r['config'] for r in orig if r['config'] not in _known and
+                   not r['config'].endswith('+cert')},
+                  key=lambda c: (c[0], int(''.join(ch for ch in c[1:] if ch.isdigit()) or 0), c))
 configs += sorted({r['config'] for r in orig if r['config'].endswith('+cert')})
 configs = [c for c in configs if any(c in R[i] for i in insts)]
 T = a.timeout
@@ -107,7 +112,7 @@ if len(truths) > 1 or truths != ['false']:
 
 # ---- per family ------------------------------------------------------------------------
 P("## Per family: median validation time (s) and proof statistics\n")
-fcfg = [c for c in ['B0', 'B1', 'R0', 'R0+', 'R1', 'R2', 'R4', 'R5-short', 'R6-batch'] if c in configs]
+fcfg = [c for c in configs if not c.endswith('+cert') and c not in ('R0', 'R4-noET', 'R4-noinc')][:12]
 P("| family | n | proof steps (med) | reductions (med) | res/red | DL rules (med) | Tseitin clauses (med) | "
   + " | ".join(fcfg) + " |")
 P("|---|---|---|---|---|---|---|" + "---|" * len(fcfg))
@@ -140,10 +145,10 @@ for c in ['R0', 'R4', 'R5-short']:
         better = sum(1 for i in insts if ok(R[i].get(c)) and t(R[i][c]) < t(R[i].get('B0')))
         P(f"- Q1: {c} faster than B0 on {better}/{len(insts)} instances.")
 # Q2
-for c in ['R1', 'R2', 'R4', 'R5-short']:
+for c in [c for c in configs if c.startswith('R') and c not in ('R0', 'R0+') and not c.endswith('+cert')]:
     if c in configs and 'R0+' in configs:
         xs = [t(R[i][c]) / max(t(R[i]['R0+']), 1e-4) for i in insts if ok(R[i].get(c)) and ok(R[i].get('R0+'))]
-        P(f"- Q2: time {c} / R0+ (same RUP-first checks, known order): gmean {gmean(xs):.2f}, "
+        P(f"- Q2: time {c} / R0+ (R0+: known order, RUP-first): gmean {gmean(xs):.2f}, "
           f"median {statistics.median(xs):.2f}, max {max(xs):.1f}" if xs else f"- Q2: {c}: n/a")
 # Q3
 if 'R0+' in configs:
