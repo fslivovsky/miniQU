@@ -27,6 +27,7 @@ ap.add_argument('--vars', default='12')
 ap.add_argument('--gates', default='30')
 ap.add_argument('--blocks', default='5')
 ap.add_argument('--cnf', action='store_true')
+ap.add_argument('--configs', default='R0+,R1')
 a = ap.parse_args()
 bad = 0
 stats = {}
@@ -55,8 +56,14 @@ with tempfile.TemporaryDirectory() as d:
             if validate_direct(qbf, st)['status'] != 'VALID':
                 problems.append("B0 rejects")
             st2 = read_strategy(os.path.join(d, f'f{seed}.dl'), os.path.join(d, f'f{seed}.order'))
-            for c in ('R0+', 'R1'):
-                r = Reconstructor(qbf, st2, **CONFIGS[c]).run()
+            for c in a.configs.split(','):
+                cert = os.path.join(d, 'c.cert')
+                r = Reconstructor(qbf, st2, cert=cert, **CONFIGS[c]).run()
+                if r['status'] == 'SUCCESS' and not r.get('cert_error'):
+                    from qrecon.cert import check_certificate
+                    cr = check_certificate(qbf, st2, cert)
+                    if not cr['cert_ok']:
+                        problems.append(f"{c}: certificate rejected: {cr['cert_error']}")
                 if r['status'] != 'SUCCESS':
                     problems.append(f"{c}: {r['status']}")
         if problems:

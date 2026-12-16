@@ -50,9 +50,29 @@ CONFIGS = {
                      batch=True),
 }
 
+# Pool-based greedy reconstruction ('order': 'pool'), see run_pool():
+#   share          a countermodel from any failed check is tested against every candidate rule
+#   budget         conflict budget of exploratory CDCL checks (escalated x4 when a round only
+#                  produced 'unknown'; None = unlimited)
+#   window         candidates per list: the first `window` unprocessed rules, of which those whose
+#                  conditions are incompatible with every unprocessed earlier rule of the other
+#                  output may be processed out of order (window 1 = the list order)
+#   fallback       when the reconstruction stalls (or after `fallback_after` seconds), decide by
+#                  one SAT call on F /\ Tseitin(G) /\ all lemmas derived so far
+_POOL = dict(order='pool', rup_first=True, rup_saturation=True, cache=True)
+CONFIGS.update({
+    'R7': dict(_POOL, share=True),
+    'R8': dict(_POOL, share=True, budget=200),
+    'R9': dict(_POOL, share=True, budget=200, window=16),
+    'R10': dict(_POOL, share=True, budget=200, window=16, fallback=True),
+    'R10-slice': dict(_POOL, share=True, budget=200, window=16, fallback=True,
+                      fallback_after=60),
+})
+
 DEFAULTS = dict(order='greedy', rup_first=False, rup_saturation=False, cache=False,
                 schedule='rr', early_term=True, group=True, batch=False, incremental=True,
-                solver='cadical195', cert=None, deadline=None)
+                solver='cadical195', cert=None, deadline=None,
+                share=False, budget=None, window=1, fallback=False, fallback_after=None)
 
 
 class Timeout(Exception):
@@ -396,7 +416,8 @@ class Reconstructor:
             status = 'ILLEGAL_DEPENDENCY'
         else:
             try:
-                status = self.run_global() if self.o['order'] == 'global' else self.run_greedy()
+                status = (self.run_global() if self.o['order'] == 'global' else
+                          self.run_pool() if self.o['order'] == 'pool' else self.run_greedy())
             except IllegalRule:
                 status = 'ILLEGAL_DEPENDENCY'
             except Timeout:
@@ -408,11 +429,14 @@ class Reconstructor:
                    rules_total=total_rules,
                    rules_processed_frac=(self.n['rules_processed'] / total_rules if total_rules else 1.0),
                    rup_frac=(self.n['rup_success'] / max(1, self.n['rup_success'] + self.n['sat_success'])),
+                   **{k: v for k, v in getattr(self, 'pool_stats', {}).items()},
                    **solver_stats(self.solver))
         if not self.o['incremental']:
             for k in ('conflicts', 'decisions', 'propagations'):
                 res[k] += self.n['fresh_' + k]
-        if status == 'SUCCESS' and self.cert is not None:
+        if status == 'SUCCESS' and self.cert is not None and getattr(self, 'fallback_used', False):
+            res['cert_error'] = 'no certificate: decided by the fallback SAT call'
+        elif status == 'SUCCESS' and self.cert is not None:
             self._log_proof()
             self.cert.append('l 0')
             res['cert_lines'] = len(self.cert)
@@ -428,3 +452,194 @@ class Reconstructor:
 
 class IllegalRule(Exception):
     pass
+
+
+# --------------------------------------------------------------------------------------------
+# Pool-based reconstruction
+
+def _incompatible(Ci, Cj):
+    """The conditions 'all of Ci false' and 'all of Cj false' cannot hold together."""
+    return any(-l in Cj for l in Ci)
+
+
+def run_pool(self):
+    r"""Greedy reconstruction over a pool of candidate rules (see the options above).
+
+    Soundness of out-of-order processing: rule j of u, (C_j, b_j), may be processed once every
+    earlier rule i of u with b_i != b_j is processed (C_i in the database, so it does not fire in
+    a model of F /\ G) or incompatible with j (it cannot fire when j's condition holds).  Then
+    any model of F /\ G falsifying C_j sets u = b_j, exactly as in the argument for the list
+    order; earlier rules with the same output do not matter."""
+    o = self.o
+    W = max(1, o['window'])
+    rules = self.lists
+    done = {u: bytearray(len(rs)) for u, rs in rules.items()}
+    first = {u: 0 for u in rules}
+    budget = o['budget']
+    models = {}            # model id -> (set of true literals, set of keys cached on it)
+    cache = {}             # (u, j) -> model id
+    self.fallback_used = False
+    ps = self.pool_stats = dict(shared_hits=0, unknown_checks=0, budget_escalations=0,
+                                out_of_order=0, fallback_used=0, fallback_time=0.0)
+    t_start = time.perf_counter()
+    mid_counter = [0]
+
+    def premise(u, j):
+        C, b = rules[u][j]
+        return C | {u if b == 0 else -u}
+
+    def candidates():
+        out = []
+        for u, rs in rules.items():
+            d = done[u]
+            i = first[u]
+            while i < len(rs) and d[i]:
+                i += 1
+            first[u] = i
+            window = []
+            while i < len(rs) and len(window) < W:
+                if not d[i]:
+                    window.append(i)
+                i += 1
+            for k, j in enumerate(window):
+                Cj, bj = rs[j]
+                if all(rs[i2][1] == bj or _incompatible(rs[i2][0], Cj) for i2 in window[:k]):
+                    out.append((u, j))
+        return out
+
+    def register(model):
+        m = set(model)
+        mid_counter[0] += 1
+        models[mid_counter[0]] = (m, set())
+        return mid_counter[0], m
+
+    def cache_on(key, mid):
+        cache[key] = mid
+        models[mid][1].add(key)
+
+    def add_rule(u, j):
+        C, b = rules[u][j]
+        if not self.legal(u, C):
+            raise IllegalRule(u, j)
+        if j != first[u]:
+            ps['out_of_order'] += 1
+        if self.cert is not None:
+            self.cert.append(f'u {u} {j} 0')
+        Cl = list(C)
+        self.solver.add_clause(Cl)
+        self.up.add(Cl)
+        self.db.append(Cl)
+        self.n['clauses_added'] += 1
+        self.n['rules_processed'] += 1
+        done[u][j] = 1
+        mid = cache.pop((u, j), None)
+        if mid is not None:
+            models[mid][1].discard((u, j))
+        for mid2 in [x for x, (m, keys) in models.items() if all(-l in m for l in Cl)]:
+            for key in models[mid2][1]:
+                cache.pop(key, None)
+            del models[mid2]
+        if not Cl:
+            self.unsat = True
+        elif o['early_term'] and self.up.inconsistent():
+            self.unsat = True
+
+    def cdcl_limited(P, b):
+        self._tick()
+        self.n['sat_calls'] += 1
+        t = time.perf_counter()
+        self.solver.conf_budget(b if b is not None else -1)
+        res = self.solver.solve_limited(assumptions=[-l for l in P])
+        self.solver.conf_budget(-1)
+        model = self.solver.get_model() if res else None
+        self.t_sat += time.perf_counter() - t
+        if res is None:
+            ps['unknown_checks'] += 1
+            return None, None
+        if res:
+            self.n['failed_checks'] += 1
+            return False, model
+        self.n['sat_success'] += 1
+        self._log_proof()
+        return True, None
+
+    def fallback():
+        from .baseline import encode
+        self.fallback_used = True
+        ps['fallback_used'] = 1
+        t = time.perf_counter()
+        enc = encode(self.qbf, self.st)
+        off = self.top - self.qbf.nvars    # keep Tseitin variables clear of any used above
+        for c in enc.clauses:
+            self.solver.add_clause([l if abs(l) <= self.qbf.nvars else (l + off if l > 0 else l - off)
+                                    for l in c])
+        self._tick()
+        self.n['sat_calls'] += 1
+        self.solver.conf_budget(-1)
+        res = self.solver.solve()
+        ps['fallback_time'] = time.perf_counter() - t
+        self.t_sat += ps['fallback_time']
+        return 'INVALID' if res else 'SUCCESS'
+
+    while True:
+        self._tick()
+        if self.unsat:
+            return 'SUCCESS'
+        if o['fallback'] and o['fallback_after'] and time.perf_counter() - t_start > o['fallback_after']:
+            return fallback()
+        cands = candidates()
+        if not cands:
+            return self.finish() if not o['fallback'] else (
+                'SUCCESS' if self.finish() == 'SUCCESS' else fallback())
+        again = True
+        while again and not self.unsat:          # unit-propagation saturation
+            again = False
+            for u, j in candidates():
+                if self.unsat:
+                    break
+                if (u, j) in cache:
+                    continue
+                if self.rup(premise(u, j)):
+                    add_rule(u, j)
+                    again = True
+        if self.unsat:
+            continue
+        progress = unknown = False
+        for u, j in self.schedule_pool(candidates(), cache):
+            if (u, j) in cache:
+                self.n['cache_hits'] += 1
+                continue
+            P = premise(u, j)
+            ok, model = cdcl_limited(P, budget)
+            if ok:
+                add_rule(u, j)
+                progress = True
+                break
+            if ok is None:
+                unknown = True
+                continue
+            mid, m = register(model)
+            cache_on((u, j), mid)
+            if o['share']:
+                for key in candidates():
+                    if key not in cache and all(-l in m for l in premise(*key)):
+                        cache_on(key, mid)
+                        ps['shared_hits'] += 1
+        if progress:
+            continue
+        if unknown:
+            budget = None if budget is None or budget >= 10 ** 6 else budget * 4
+            ps['budget_escalations'] += 1
+            continue
+        # every candidate has a countermodel: stalled
+        if o['fallback']:
+            return 'SUCCESS' if self.finish() == 'SUCCESS' else fallback()
+        return self.finish()
+
+
+def schedule_pool(self, cands, cache):
+    return [c for c in cands if c not in cache] + [c for c in cands if c in cache]
+
+
+Reconstructor.run_pool = run_pool
+Reconstructor.schedule_pool = schedule_pool

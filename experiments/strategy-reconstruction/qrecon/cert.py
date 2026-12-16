@@ -7,7 +7,9 @@ A certificate is a sequence of lines
                       lists or any earlier line.  Definitions preserve the satisfiability of
                       F /\ G /\ database (and do not change its consequences on old variables).
   u <u> <j> ... 0     apply rules j of the lists of universals u (all sharing one clause C):
-                      each j must be the first unprocessed rule of u, the premise
+                      each j must be unprocessed, and every earlier unprocessed rule of u
+                      with the other output must have a condition incompatible with j's
+                      (in particular j may be the first unprocessed rule), the premise
                       C v l_u v ... must be RUP, then C is added
 The certificate is accepted if the database contains the empty clause by RUP at the end
 (the line 'l 0').  The decision lists and their dependencies are checked against the formula.
@@ -25,7 +27,7 @@ def check_certificate(qbf, strategy, path, solver='minisat22'):
     if err:
         return dict(cert_ok=False, cert_error=err)
     s = Solver(name=solver, bootstrap_with=qbf.clauses)
-    head = {u: 0 for u in strategy.lists}
+    processed = {u: set() for u in strategy.lists}
     seen = set(range(1, qbf.nvars + 1)) | set(strategy.lists)
     seen |= {abs(l) for r in strategy.lists.values() for C, _ in r for l in C}
     lemmas = 0
@@ -72,9 +74,15 @@ def check_certificate(qbf, strategy, path, solver='minisat22'):
                 P = set()
                 for u, j in us:
                     rules = strategy.lists.get(u, [])
-                    if head.get(u) != j or j >= len(rules):
-                        return dict(cert_ok=False, cert_error=f"line {n}: rule out of order")
+                    if u not in processed or j >= len(rules) or j in processed[u]:
+                        return dict(cert_ok=False, cert_error=f"line {n}: no such rule")
                     Cu, b = rules[j]
+                    # every earlier unprocessed rule with the other output must be unable to
+                    # fire together with this one (in the list order this is vacuous)
+                    for i in range(j):
+                        if i not in processed[u] and rules[i][1] != b and \
+                                not any(-l in Cu for l in rules[i][0]):
+                            return dict(cert_ok=False, cert_error=f"line {n}: rule out of order")
                     if C is not None and Cu != C:
                         return dict(cert_ok=False, cert_error=f"line {n}: clauses differ")
                     C = Cu
@@ -82,8 +90,8 @@ def check_certificate(qbf, strategy, path, solver='minisat22'):
                 P |= C
                 if any(-l in P for l in P) or not rup(P):
                     return dict(cert_ok=False, cert_error=f"line {n}: premise not RUP")
-                for u, _ in us:
-                    head[u] += 1
+                for u, j in us:
+                    processed[u].add(j)
                 if not C:
                     done = True
                     break
