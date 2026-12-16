@@ -56,17 +56,19 @@ CONFIGS = {
 #                  produced 'unknown'; None = unlimited)
 #   window         candidates per list: the first `window` unprocessed rules, of which those whose
 #                  conditions are incompatible with every unprocessed earlier rule of the other
-#                  output may be processed out of order (window 1 = the list order)
+#                  output may be processed out of order (window 1 = the list order).  They are
+#                  offered only while the head has a valid countermodel, and only to unit
+#                  propagation, retried after `bypass_retry` added clauses; CDCL is spent on heads
 #   fallback       when the reconstruction stalls (or after `fallback_after` seconds), decide by
 #                  one SAT call on F /\ Tseitin(G) /\ all lemmas derived so far
 _POOL = dict(order='pool', rup_first=True, rup_saturation=True, cache=True)
 CONFIGS.update({
     'R7': dict(_POOL, share=True),
     'R8': dict(_POOL, share=True, budget=200),
-    'R9': dict(_POOL, share=True, budget=200, window=16),
-    'R10': dict(_POOL, share=True, budget=200, window=16, fallback=True),
-    'R10-slice': dict(_POOL, share=True, budget=200, window=16, fallback=True,
-                      fallback_after=60),
+    'R9': dict(_POOL, share=True, budget=200, window=4, bypass_retry=512),
+    'R10': dict(_POOL, share=True, budget=200, window=4, bypass_retry=512, fallback=True),
+    'R10-slice': dict(_POOL, share=True, budget=200, window=4, bypass_retry=512,
+                      fallback=True, fallback_after=60),
 })
 
 DEFAULTS = dict(order='greedy', rup_first=False, rup_saturation=False, cache=False,
@@ -484,27 +486,65 @@ def run_pool(self):
     t_start = time.perf_counter()
     mid_counter = [0]
 
-    def premise(u, j):
-        C, b = rules[u][j]
-        return C | {u if b == 0 else -u}
+    pcache = {}
+    lastfail = {}          # bypass candidate -> database size at its last failed RUP check
+    RETRY = o.get('bypass_retry', 64)
+    incomp = {}            # (u, i, j) -> conditions of rules i < j of u are incompatible
+    windows = {}           # u -> list of enabled unprocessed rules in the window (head first)
+    dirty = set(rules)
 
-    def candidates():
-        out = []
-        for u, rs in rules.items():
-            d = done[u]
+    def premise(u, j):
+        P = pcache.get((u, j))
+        if P is None:
+            C, b = rules[u][j]
+            P = pcache[(u, j)] = C | {u if b == 0 else -u}
+        return P
+
+    def window_of(u):
+        if u in dirty:
+            rs, d = rules[u], done[u]
             i = first[u]
             while i < len(rs) and d[i]:
                 i += 1
             first[u] = i
-            window = []
-            while i < len(rs) and len(window) < W:
+            win = []
+            while i < len(rs) and len(win) < W:
                 if not d[i]:
-                    window.append(i)
+                    win.append(i)
                 i += 1
-            for k, j in enumerate(window):
+            en = []
+            for k, j in enumerate(win):
                 Cj, bj = rs[j]
-                if all(rs[i2][1] == bj or _incompatible(rs[i2][0], Cj) for i2 in window[:k]):
-                    out.append((u, j))
+                ok = True
+                for i2 in win[:k]:
+                    if rs[i2][1] == bj:
+                        continue
+                    key = (u, i2, j)
+                    r = incomp.get(key)
+                    if r is None:
+                        r = incomp[key] = _incompatible(rs[i2][0], Cj)
+                    if not r:
+                        ok = False
+                        break
+                if ok:
+                    en.append(j)
+            windows[u] = en
+            dirty.discard(u)
+        return windows[u]
+
+    def candidates(heads_only=False):
+        """The head of every list; while a head has a valid countermodel (it is known not to
+        be implied yet), also the later rules of its window that may bypass it (these are only
+        offered to unit propagation: heads_only=True for the CDCL phase)."""
+        out = []
+        for u in rules:
+            en = window_of(u)
+            if not en:
+                continue
+            if W > 1 and not heads_only and (u, en[0]) in cache:
+                out.extend((u, j) for j in en)
+            else:
+                out.append((u, en[0]))
         return out
 
     def register(model):
@@ -532,9 +572,12 @@ def run_pool(self):
         self.n['clauses_added'] += 1
         self.n['rules_processed'] += 1
         done[u][j] = 1
+        dirty.add(u)
         mid = cache.pop((u, j), None)
         if mid is not None:
             models[mid][1].discard((u, j))
+            if not models[mid][1]:
+                del models[mid]
         for mid2 in [x for x, (m, keys) in models.items() if all(-l in m for l in Cl)]:
             for key in models[mid2][1]:
                 cache.pop(key, None)
@@ -599,13 +642,18 @@ def run_pool(self):
                     break
                 if (u, j) in cache:
                     continue
+                bypass = j != first[u]
+                if bypass and self.n['clauses_added'] - lastfail.get((u, j), -10 ** 9) < RETRY:
+                    continue                     # bypass candidates: retried only now and then
                 if self.rup(premise(u, j)):
                     add_rule(u, j)
                     again = True
+                elif bypass:
+                    lastfail[(u, j)] = self.n['clauses_added']
         if self.unsat:
             continue
         progress = unknown = False
-        for u, j in self.schedule_pool(candidates(), cache):
+        for u, j in self.schedule_pool(candidates(heads_only=True), cache):
             if (u, j) in cache:
                 self.n['cache_hits'] += 1
                 continue
@@ -619,7 +667,7 @@ def run_pool(self):
                 unknown = True
                 continue
             mid, m = register(model)
-            cache_on((u, j), mid)
+            cache_on((u, j), mid)      # (at least this key: the model is kept while used)
             if o['share']:
                 for key in candidates():
                     if key not in cache and all(-l in m for l in premise(*key)):
