@@ -116,7 +116,8 @@ for i in insts:
     fams[fam(i)].append(i)
 for f in sorted(fams):
     I = fams[f]
-    med = lambda xs: statistics.median(xs) if xs else float('nan')
+    med = lambda xs: (statistics.median([x for x in xs if x is not None])
+                      if any(x is not None for x in xs) else float("nan"))
     cells = []
     for c in fcfg:
         rs = [R[i].get(c) for i in I]
