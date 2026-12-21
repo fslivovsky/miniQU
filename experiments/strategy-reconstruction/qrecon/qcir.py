@@ -158,3 +158,32 @@ def pcnf(qc: QCIR, side='c'):
                 clauses.append(sorted(s, key=abs))
     clauses.append([-qc.output if flip else qc.output])
     return QBF(qc.nvars, [b for b in bl if b[1]], clauses).finalize()
+
+
+def write_cleansed(qc: QCIR, path):
+    """Write the formula in cleansed QCIR (numeric identifiers, header with the largest id,
+    only and/or gates), numbered as in QLRUP proofs: variables 1..n, gates n+1..n+m (xor and ite
+    already expanded).  Free variables become an outermost existential block."""
+    out = qc.output
+    extra = abs(out) <= qc.n          # output is a variable: wrap it in a one-input gate
+    top = qc.nvars + 1 if extra else qc.nvars
+    with open(path, 'w') as f:
+        f.write(f"#QCIR-G14 {top}\n")
+        last, cur = None, []
+        blocks = []
+        for v in range(1, qc.n + 1):
+            if qc.block[v] != last:
+                if cur:
+                    blocks.append((qc.qtype[cur[0]], cur))
+                cur, last = [], qc.block[v]
+            cur.append(v)
+        if cur:
+            blocks.append((qc.qtype[cur[0]], cur))
+        for q, vs in blocks:
+            f.write(f"{'exists' if q == 'e' else 'forall'}({', '.join(map(str, vs))})\n")
+        f.write(f"output({top if extra else out})\n")
+        for g in sorted(qc.gates):
+            kind, ins = qc.gates[g]
+            f.write(f"{g} = {kind}({', '.join(map(str, ins))})\n")
+        if extra:
+            f.write(f"{top} = and({out})\n")
