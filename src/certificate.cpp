@@ -21,6 +21,10 @@
 // Other variables of the block keep the trail value (or true): any value
 // is a winning move for them.
 //
+// Replaced decision variables of the block ('decompose.cpp') are listed
+// too; 'extend_certificate' gives them the values of their
+// representatives at the end.
+//
 // Nothing is derived, so there are no proof steps.  'Solver' translates the
 // literals to user variables.
 
@@ -35,14 +39,21 @@ void Internal::record_certificate () {
   const Block *block = nullptr;
   for (const Block &b : prefix.blocks) {
     for (Var v = b.begin; v < b.end; v++)
-      if (prefix.vars[v].decision)
+      if (prefix.vars[v].decision || ftab[v].replaced)
         certificate.push_back (mk_lit (v, val (mk_lit (v)) < 0));
     if (!certificate.empty ()) {
       block = &b;
       break;
     }
   }
-  if (!block || root_move.empty () || status == Status::Unknown)
+  if (block)
+    override_certificate (*block);
+  extend_certificate ();
+}
+
+void Internal::override_certificate (const Block &block_ref) {
+  const Block *const block = &block_ref;
+  if (root_move.empty () || status == Status::Unknown)
     return;
   const Kind kind = status == Status::False ? Kind::Clause : Kind::Cube;
   if (block->quant == primary (kind))

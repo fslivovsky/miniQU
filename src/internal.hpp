@@ -3,9 +3,11 @@
 
 #include "arena.hpp"
 #include "constraint.hpp"
+#include "decompose.hpp"
 #include "elim.hpp"
 #include "ema.hpp"
 #include "expand.hpp"
+#include "extend.hpp"
 #include "flags.hpp"
 #include "heap.hpp"
 #include "limit.hpp"
@@ -14,9 +16,11 @@
 #include "message.hpp"
 #include "options.hpp"
 #include "prefix.hpp"
+#include "probe.hpp"
 #include "profile.hpp"
 #include "random.hpp"
 #include "stats.hpp"
+#include "subsume.hpp"
 #include "tier.hpp"
 #include "vivify.hpp"
 #include "watch.hpp"
@@ -245,6 +249,10 @@ struct Internal {
   Expander dual_expander;
   bool expanding_dual = false;
   Vivifier vivifier;
+  Prober prober;
+  Decomposer decomposer;
+  Extender extender;
+  Subsumer subsumer;
 
   Ref model_cube = Ref::none; // buffer of 'initial_cube'
   std::vector<Lit> model;     // literals of the next initial cube
@@ -319,6 +327,7 @@ struct Internal {
   void add_expansion_clause (std::vector<Lit> &lits, Var axiom = no_var);
   void declare_copy (Var gate, Var copy, const std::string &assignment);
   void add_copy_clauses (Var copy);
+  void restore_variable (Var);
   void restore_gate (Var);
   uint32_t expansion_exclusion (std::span<const Var> vars);
   void forget_expansions ();
@@ -335,6 +344,7 @@ struct Internal {
   // assign.cpp
   void assign (Lit, Ref reason);
   void replace_reason (Var, Ref unit);
+  void replace_implied_reason (Var, Ref binary);
   void new_level ();
 
   // propagate.hpp, propagate.cpp, propagate_ldq.cpp
@@ -451,6 +461,57 @@ struct Internal {
   void vivify_kind (Kind, int64_t ticks);
   [[nodiscard]] Ref vivify ();
 
+  // probe.cpp
+  void init_probe ();
+  bool probing () const;
+  template <Kind K, Lone R>
+  [[nodiscard]] Ref probe_propagate_trail (size_t &head);
+  [[nodiscard]] Ref probe_propagate (Kind, size_t &head, bool ignore);
+  Var probe_dominator (Var, Var);
+  void probe_parent (Kind, Lit);
+  bool probe_hyper_binary (Kind, Ref reason, Var dom);
+  [[nodiscard]] bool probe_analyze (Kind, Ref conflict);
+  void probe_assign_unit (Kind, uint64_t id, Lit unit);
+  void probe_literal (Kind, Lit);
+  void probe_candidates (Kind);
+  void probe_kind (Kind, int64_t budget);
+  [[nodiscard]] Ref probe ();
+
+  // subsume.cpp
+  void init_subsume ();
+  void mark_subsume (Kind, std::span<const Lit>);
+  bool subsuming () const;
+  bool subsume_candidate (Ref) const;
+  Ref subsume_promote (Ref);
+  bool subsume_strengthen (Ref, Ref other, Var pivot);
+  bool subsume_try (Ref);
+  void subsume_kind (Kind, int64_t budget);
+  [[nodiscard]] Ref subsume ();
+
+  // extend.cpp
+  void push_extension (Kind, Var, Lit repr, uint64_t first,
+                       uint64_t second);
+  void restore_replaced (Var);
+  void extend_certificate ();
+
+  // decompose.cpp
+  void init_decompose ();
+  bool decomposing () const;
+  bool decompose_candidate (Var) const;
+  bool decompose_replaceable (Var r, Var b);
+  bool depends_on_no_more (Var a, Var b);
+  void decompose_graph (Kind);
+  void decompose_components ();
+  void decompose_tree (Kind, uint32_t component, Lit root,
+                       Lit target = lit_undef);
+  void decompose_conflict (Kind, Lit);
+  void decompose_outer (Kind, uint32_t component, std::span<const Lit>,
+                        Lit outer);
+  void decompose_classes (Kind);
+  void decompose_substitute (Kind);
+  void decompose_kind (Kind);
+  [[nodiscard]] Ref decompose ();
+
   // collect.cpp
   bool collecting () const;
   void garbage_collect ();
@@ -473,6 +534,7 @@ struct Internal {
 
   // certificate.cpp
   void record_certificate ();
+  void override_certificate (const Block &);
   int certificate_value (Var) const;
 
   // report.cpp

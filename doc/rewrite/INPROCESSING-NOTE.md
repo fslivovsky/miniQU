@@ -120,3 +120,104 @@ variables and are candidates.
 - Expansion proofs use an extension step that only
   `tests/qlrup_check.py` reads; the Lean checker and `tools/qlrup-trim.cc`
   do not.
+
+## Status (first implementation)
+
+Built as `src/probe.cpp` (`--probe`) and `src/decompose.cpp`
+(`--decompose`), both off by default; ARCHITECTURE 10.0 has the summary,
+the head comments of the two files the arguments.
+
+- Tested: unit tests `test/unit/probe.cpp`, `test/unit/decompose.cpp`;
+  `tests/fuzz_probe.sh` (verdicts against the same binary with both off,
+  sanitizer build, families synth0, reach, game, qcnf, synth under twelve
+  option sets) and `tests/fuzz_probe_proof.sh` (proofs with
+  `tests/qlrup_check.py`). No wrong verdict and no rejected proof. One
+  timeout of the sanitizer build with `--probeint=1`: a probing round per
+  conflict costs far more than the search on small instances.
+- Measured only on generated instances (`tests/qcir_gen.py`), which says
+  little. reach 120/60, three seeds, conflicts default / `--probe
+  --probepre` / `--decompose` / both: 3718 / 869 / 507 / 509, 5268 / 5578
+  / 5442 / 4535, 9117 / 8998 / 8206 / 9648; time within +-30% except the
+  first (8.5 s to 5.4-5.9 s). The qcnf family is untouched (no binary
+  structure, no units). No clear direction: the benchmark run decides.
+- To ask of the cluster session: default against `--probe --probepre`,
+  `--decompose`, and both, each with and without `--no-expand
+  --no-expanddual`.
+- Left out: mode 2, effort relative to search ticks, binary-first
+  propagation.
+
+## Status (extension stack)
+
+`src/extend.cpp`: decision variables are replaced too
+(`--decomposedecision`, on with `--decompose`), which makes decompose apply
+to QDIMACS input. A replaced decision variable must occur in no constraint
+of the other kind, so in QCIR input these are copies of inputs made by
+expansion and the rare input that one encoding has lost; inputs that are
+in both encodings stay (replacing one in the cubes too is no derivation).
+
+- Tested: unit tests; `tests/fuzz_extend.sh` on QDIMACS with added
+  equivalences (`tests/qdimacs_equiv.py`), verdicts against
+  `--no-decompose` and certificates with `tests/check_cert.py`: 400
+  formulas on the release build, 120 under each of seven option sets on
+  the sanitizer build, no difference, no invalid certificate (a wrong sign
+  in `extend_certificate` gives 5 invalid ones in 80). QCIR: 2040 verdict
+  runs and 240 proofs, none wrong. On the generated QCIR families few
+  decision variables are replaced (17 in 150 runs) and 2 were restored, so
+  the restore path has little coverage beyond the unit tests.
+
+## Status (benchmark r17, replacement by an outer literal)
+
+Cluster run r17 on `cb87cd1` (376 QCIR instances, 900 s): default 266
+solved, `--probe --probepre` 270 with about 10% fewer conflicts on
+commonly solved instances, `--decompose` 265, both 266; without expansion
+224 / 224 / 227 / 226. No crash or disagreement. The extension stack was
+used in 93 runs, only on copies made by expansion.
+
+After that run: `--decomposeouter` (on with `--decompose`) replaces a
+variable by an equivalent literal of the other quantifier that it depends
+on, as bloqqer does, and decides the formula when such an equivalence
+cannot hold. Fixed with it: under `--dl` a replaced decision variable
+could remain an unwatched dependency of another variable, which then
+waited for it ("no eligible decision variable"); replacing a decision
+variable now resets the dependencies. Fuzzed: QDIMACS with universal
+equivalences (`tests/qdimacs_equiv.py`) 1200 release and 1120 sanitizer
+runs, QCIR 2100 verdict runs, 320 proofs; nothing wrong. Not measured on
+the benchmark set.
+
+## Status (subsumption and strengthening)
+
+`src/subsume.cpp`, `--subsume`, off by default; ARCHITECTURE 10.0 and the
+head comment have the rules. Fuzzed with `--subsumeint=1`: QCIR 2400
+verdict runs on the release build (1551 with a result of the round) and
+200 on the sanitizer build, 360 proofs, QDIMACS 1200 runs with
+certificates; nothing wrong. On generated instances the default schedule
+finds almost nothing (the encodings have no subsumed constraints; one
+round every 2000 conflicts); with `--subsumeint=200` it deletes and
+shortens thousands of learnt constraints on reach 120/60 without fewer
+conflicts and at 2-3 s more time. To ask of the cluster: default against
+`--subsume` and `--subsume --subsumeint=200`.
+
+The first version (`71f7ab9`) kept a "tried" bit in the constraint
+header and so halved the largest constraint size: `2.1.qcir` then failed
+with "constraint of 35139850 literals is too large" in every
+configuration (found by the r18 run). The header is as before now; what
+is new since the last complete round is recorded per variable and kind
+(`Flags::subsume`), and a candidate is compared when at least two of its
+variables are flagged. Fuzzed again: 1700 verdict runs, 180 proofs.
+
+## Status (r18, defaults)
+
+r18 (`71f7ab9` / `1e6eb38`, 376 QCIR, 900 s, seed 0): default 265,
+`--subsume` 266, `--decompose` 269 (without `decomposeouter` 266),
+`--probe --probepre --subsume` 271 (best PAR2), the same with
+`--decompose` 272; without expansion 224, with `--subsume` 225 (12% fewer
+conflicts and less time), with `--decompose` 229. `--subsumeint=200`
+costs about 20% time for nothing. Subsumption is 1.9% of the CPU time, up
+to 36% on single jctc and hadw instances with expansion. jctc8-pass timed
+out with all three on at seed 0 and takes 1-3 s at seeds 1-3 (default: 91
+s at seed 0, 1-9 s otherwise): the spread between the configurations is
+within what one seed can produce.
+
+Since then `probe`, `probepre` and `subsume` are on by default;
+`decompose` stays off (one more instance at a worse PAR2, measured once).
+Not measured: QDIMACS input, more than one seed.

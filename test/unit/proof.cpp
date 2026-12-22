@@ -94,6 +94,10 @@ static void test_strengthen () {
 static int solve (const std::vector<std::vector<int>> &clauses,
                   std::unique_ptr<Recorder> recorder, Solver &solver) {
   const bool logged = recorder != nullptr;
+  // The search is what is tested: without the rounds before it, which
+  // solve these formulas.
+  solver.set ("probe", 0);
+  solver.set ("subsume", 0);
   if (logged)
     solver.set ("check", 1);
   solver.add_var (1, Quant::Exists);

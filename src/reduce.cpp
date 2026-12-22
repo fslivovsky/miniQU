@@ -30,6 +30,10 @@
 //  2. its glue is at most the tier 1 limit of its kind ('--tier1glue', or
 //     what '--recomputetier' made of it).
 //
+// A hyper binary resolvent of probing ('probe.cpp', the 'hyper' bit) that
+// rule 1 does not keep is deleted whatever its glue, as in CaDiCaL: probing
+// learns many, and those no analysis uses are not worth their watches.
+//
 // Everything else is a candidate.  The candidates are sorted by glue, then
 // by size, both descending (the old tie-break by activity is replaced by
 // size), and the first '--reducetarget' percent of them are deleted, so the
@@ -115,6 +119,11 @@ void Internal::reduce () {
         continue;
       if (opts.tiers && c.used ()) {
         c.set_used (c.used () - 1);
+        continue;
+      }
+      if (c.hyper ()) {
+        mark_garbage (ref);
+        stats.reduced[index (kind)]++;
         continue;
       }
       if (c.glue () > (uint32_t) tiers.tier1[index (kind)])

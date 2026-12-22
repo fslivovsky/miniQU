@@ -70,6 +70,30 @@ namespace miniqu {
   KIND_COUNTER (vivifychecked) \
   KIND_COUNTER (vivified) \
   KIND_COUNTER (vivifiedlits) \
+  COUNTER (proberounds) \
+  COUNTER (probeprops) \
+  COUNTER (probeunits) \
+  COUNTER (probeskipped) \
+  COUNTER (probesubsumed) \
+  KIND_COUNTER (probed) \
+  KIND_COUNTER (probefailed) \
+  KIND_COUNTER (probehbr) \
+  COUNTER (decomposerounds) \
+  COUNTER (decomposeunits) \
+  COUNTER (decomposeskipped) \
+  KIND_COUNTER (substituted) \
+  KIND_COUNTER (substitutedouter) \
+  KIND_COUNTER (decomposed) \
+  KIND_COUNTER (decomposedeleted) \
+  COUNTER (subsumerounds) \
+  COUNTER (subsumechecked) \
+  KIND_COUNTER (subsumed) \
+  KIND_COUNTER (strengthened) \
+  COUNTER (strengthenedlits) \
+  COUNTER (subsumeunits) \
+  COUNTER (subsumepromoted) \
+  COUNTER (extensions) \
+  COUNTER (extendrestored) \
   COUNTER (collections) \
   COUNTER (relocated) \
   COUNTER (modelcubes) \

@@ -40,6 +40,17 @@ void Internal::replace_reason (Var v, Ref unit) {
   LOG (unit, "new reason of %u", v + 1);
 }
 
+// Probing ('probe.cpp') makes a hyper binary resolvent the reason of the
+// literal it implies above the root.  Its other literal vanished earlier on
+// the trail, like those of the reason it replaces.
+void Internal::replace_implied_reason (Var v, Ref binary) {
+  assert (level (v) && val (mk_lit (v)));
+  assert (deref (arena, binary).size () == 2);
+  assert (var (deref (arena, binary)[0]) == v);
+  vtab[v].reason = binary;
+  LOG (binary, "new reason of %u", v + 1);
+}
+
 void Internal::new_level () {
   control.push_back (trail.size ());
   LOG ("new decision level");

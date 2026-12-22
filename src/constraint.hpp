@@ -20,7 +20,7 @@ namespace miniqu {
 //                   has_id; bits 6-31: size
 //   words 1..size   literals
 //   if redundant    one word: bits 0-13 saturating glue, 14-15 used,
-//                   16 vivified, 17-31 reserved
+//                   16 vivified, 17 hyper, 18-31 reserved
 //   if has_id       two words: the 64-bit proof id, low word first
 //
 // This is MiniSat's scheme.  Under benchmark load (eight processes sharing
@@ -55,6 +55,7 @@ class Constraint {
   static constexpr unsigned used_shift = glue_bits;
   static constexpr uint32_t used_mask = 3u << used_shift;
   static constexpr uint32_t vivified_bit = 1u << 16;
+  static constexpr uint32_t hyper_bit = 1u << 17;
 
   bool test (uint32_t bit) const { return head & bit; }
   void set (uint32_t bit, bool value) {
@@ -189,6 +190,29 @@ public:
     assert (redundant ());
     uint32_t &w = *word (glue_word ());
     w = v ? (w | vivified_bit) : (w & ~vivified_bit);
+  }
+
+  // A hyper binary resolvent learnt by probing (probe.cpp): 'reduce'
+  // deletes it unless an analysis used it since the last reduction.
+  bool hyper () const {
+    return redundant () && (*word (glue_word ()) & hyper_bit);
+  }
+  void set_hyper (bool v) {
+    assert (redundant ());
+    uint32_t &w = *word (glue_word ());
+    w = v ? (w | hyper_bit) : (w & ~hyper_bit);
+  }
+
+  // The glue, the usage mark and the bits of a redundant constraint in
+  // one word, to hand them to the constraint that replaces it
+  // (decompose.cpp).
+  uint32_t marks () const {
+    assert (redundant ());
+    return *word (glue_word ());
+  }
+  void set_marks (uint32_t marks) {
+    assert (redundant ());
+    *word (glue_word ()) = marks;
   }
 
   uint64_t id () const {
